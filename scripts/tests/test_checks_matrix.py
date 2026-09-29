@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Tests for scripts/checks_matrix.py, the per-repo coverage matrix.
+
+Fixture repos are written to temporary directories. The assertions that
+matter are the ones a coverage report can get silently wrong: a reusable
+from some other repo counted as ours, an input that switches a check off
+(or flips it to enforce) ignored, a pre-commit hook from an unrelated repo
+attributed to the catalog, and a --help that does work.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "checks_matrix.py"
+
+CI_WORKFLOW = textwrap.dedent("""\
+    name: CI
+    on: pull_request
+    permissions: {}
+    jobs:
+      osv:
+        uses: ExampleOrg/gh-workflows/.github/workflows/reusable-osv.yml@v1
+        with:
+          fail-on-vuln: true
+      validation:
+        uses: ExampleOrg/gh-workflows/.github/workflows/reusable-python-validation.yml@v1
+        with:
+          meta-lint: false
+      codeql:
+        uses: ExampleOrg/gh-workflows/.github/workflows/reusable-codeql.yml@main
+      scan:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: ExampleOrg/gh-workflows/actions/content-scan@v1
+      lookalike:
+        uses: someone-else/other-workflows/.github/workflows/reusable-security.yml@v1
+    """)
+
+PRECOMMIT = textwrap.dedent("""\
+    repos:
+      - repo: https://github.com/ExampleOrg/gh-workflows
+        rev: v1
+        hooks:
+          - id: windows-footguns
+          - id: repo-docs
+            stages: [manual]
+          - id: no-such-hook
+      - repo: https://github.com/someone-else/hooks
+        rev: v2
+        hooks:
+          - id: content-scan
+    """)
+
+
+def make_repo(files):
+    root = Path(tempfile.mkdtemp())
+    for name, content in files.items():
+        p = root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+    return root
+
+
+def run(*args, cwd=None):
+    return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd,
+                          capture_output=True, text=True, timeout=60)
+
+
+def runs_for(report, check):
+    return [r for r in report["runs"] if r["check"] == check]
+
+
+class Matrix(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo({
+            ".github/workflows/ci.yml": CI_WORKFLOW,
+            ".pre-commit-config.yaml": PRECOMMIT,
+        })
+        self.empty = make_repo({"README.md": "nothing here\n"})
+
+    def tearDown(self):
+        shutil.rmtree(self.repo, ignore_errors=True)
+        shutil.rmtree(self.empty, ignore_errors=True)
+
+    def report(self, *paths):
+        r = run("--json", *map(str, paths))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return json.loads(r.stdout)
+
+    def test_ci_uses_are_attributed_with_ref_and_mode(self):
+        rep = self.report(self.repo)["repos"][0]
+        osv = runs_for(rep, "osv")
+        self.assertEqual(len(osv), 1)
+        # osv is report-only by default; fail-on-vuln: true flips it.
+        self.assertEqual((osv[0]["via"], osv[0]["ref"], osv[0]["mode"]), ("ci", "v1", "enforce"))
+        codeql = runs_for(rep, "codeql")
+        self.assertEqual((codeql[0]["ref"], codeql[0]["mode"]), ("main", "report"))
+
+    def test_composite_action_steps_count(self):
+        rep = self.report(self.repo)["repos"][0]
+        scan = runs_for(rep, "content-scan")
+        self.assertEqual([(s["via"], s["entry"]) for s in scan], [("ci", "actions/content-scan")])
+
+    def test_inputs_that_switch_a_check_off_are_honoured(self):
+        rep = self.report(self.repo)["repos"][0]
+        self.assertEqual(len(runs_for(rep, "ruff")), 1)          # on by default in validation
+        self.assertEqual(runs_for(rep, "meta-lint"), [])         # meta-lint: false
+        self.assertEqual(runs_for(rep, "plugin-manifest"), [])   # opt-in, default off
+
+    def test_uses_from_another_repo_are_not_counted(self):
+        rep = self.report(self.repo)["repos"][0]
+        self.assertEqual(runs_for(rep, "gitleaks"), [])
+
+    def test_precommit_hooks_from_this_library_only(self):
+        rep = self.report(self.repo)["repos"][0]
+        fg = runs_for(rep, "windows-footguns")
+        self.assertEqual([(r["via"], r["ref"], r["mode"]) for r in fg], [("pre-commit", "v1", "enforce")])
+        rd = runs_for(rep, "repo-docs")
+        self.assertEqual([(r["via"], r["mode"]) for r in rd], [("pre-commit", "report")])  # manual stage
+        self.assertEqual(runs_for(rep, "content-scan")[0]["via"], "ci")  # the other repo's hook ignored
+        self.assertEqual(len(runs_for(rep, "content-scan")), 1)
+        self.assertTrue(any("no-such-hook" in u for u in rep["unknown"]), rep["unknown"])
+
+    def test_precommit_installed_is_reported(self):
+        rep = self.report(self.repo)["repos"][0]
+        self.assertFalse(rep["precommit_installed"])
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(parents=True)
+        hook.write_text("#!/usr/bin/env bash\n# File generated by pre-commit\n", encoding="utf-8")
+        rep = self.report(self.repo)["repos"][0]
+        self.assertTrue(rep["precommit_installed"])
+
+    def test_a_repo_with_nothing_reports_nothing(self):
+        rep = self.report(self.empty)["repos"][0]
+        self.assertEqual(rep["runs"], [])
+        self.assertEqual(rep["unknown"], [])
+
+    def test_several_repos_in_one_call(self):
+        out = self.report(self.repo, self.empty)
+        self.assertEqual([Path(r["repo"]).resolve() for r in out["repos"]],
+                         [self.repo.resolve(), self.empty.resolve()])
+
+    def test_this_library_counts_its_own_local_reusables(self):
+        # gh-workflows dogfoods its governance reusables through local ./ refs.
+        rep = self.report(REPO)["repos"][0]
+        ran = {r["check"] for r in rep["runs"] if r["via"] == "ci"}
+        self.assertLessEqual({"contributor-check", "windows-footguns", "repo-docs", "pr-title",
+                              "doc-commands"}, ran)
+
+    def test_text_output_names_the_checks(self):
+        r = run(str(self.repo))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("osv", r.stdout)
+        self.assertIn("enforce", r.stdout)
+        self.assertIn("windows-footguns", r.stdout)
+
+    def test_a_missing_path_is_an_error_not_an_empty_report(self):
+        r = run(str(self.empty / "does-not-exist"))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+
+class Argv(unittest.TestCase):
+    def test_help_has_no_side_effects(self):
+        cwd = Path(tempfile.mkdtemp())
+        try:
+            env = dict(os.environ, HOME=str(cwd))
+            r = subprocess.run([sys.executable, str(SCRIPT), "--help"], cwd=cwd, env=env,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("usage", r.stdout.lower())
+            self.assertEqual(list(cwd.iterdir()), [])
+        finally:
+            shutil.rmtree(cwd, ignore_errors=True)
+
+    def test_unknown_arguments_are_refused(self):
+        r = run("--no-such-flag", str(REPO))
+        self.assertEqual(r.returncode, 2)
+
+    def test_at_least_one_repo_is_required(self):
+        r = run()
+        self.assertEqual(r.returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
