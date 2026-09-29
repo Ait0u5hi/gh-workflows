@@ -153,6 +153,11 @@ class Matrix(unittest.TestCase):
         ran = {r["check"] for r in rep["runs"] if r["via"] == "ci"}
         self.assertLessEqual({"contributor-check", "windows-footguns", "repo-docs", "pr-title",
                               "doc-commands"}, ran)
+        # The library's reusables run only when called; the `actions/...@v1` steps inside
+        # them are not runs of this repo, so they must not be counted a second time.
+        self.assertEqual({(r["ref"], r["file"]) for r in rep["runs"] if r["check"] == "windows-footguns"},
+                         {("local", ".github/workflows/pr-governance.yml")})
+        self.assertEqual(runs_for(rep, "content-scan"), [])
 
     def test_text_output_names_the_checks(self):
         r = run(str(self.repo))

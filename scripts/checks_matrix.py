@@ -15,7 +15,9 @@ For every repo path given, reports each catalog check the repo runs:
 plus whether a pre-commit hook is installed in the checkout, and anything it
 could not attribute (a hook id the catalog does not know, a hook repo with no
 rev, a workflow that does not parse). Local `./` refs count only in the library
-itself, which dogfoods its own reusables that way.
+itself, which dogfoods its own reusables that way; there, workflows triggered
+only by workflow_call are skipped, since they run only when a caller (already
+counted) calls them.
 
 Read-only: it parses files and never runs git, pre-commit or the network.
 Needs Python 3.10+ and PyYAML.
@@ -110,6 +112,16 @@ def resolve_uses(uses: str, library: str, is_library: bool):
     return _entry_key(m.group("path")), m.group("ref")
 
 
+def _only_workflow_call(data: dict) -> bool:
+    """True when a workflow's sole trigger is workflow_call (PyYAML may parse `on` as True)."""
+    on = data.get("on", data.get(True))
+    if isinstance(on, str):
+        return on == "workflow_call"
+    if isinstance(on, (list, dict)):
+        return set(on) == {"workflow_call"}
+    return False
+
+
 def ci_runs(repo: Path, index: dict, library: str, is_library: bool, unknown: list) -> list:
     runs = []
     wf_dir = repo / ".github" / "workflows"
@@ -124,6 +136,8 @@ def ci_runs(repo: Path, index: dict, library: str, is_library: bool, unknown: li
         jobs = data.get("jobs") if isinstance(data, dict) else None
         if not isinstance(jobs, dict):
             continue
+        if is_library and _only_workflow_call(data):
+            continue  # the library's reusables run only when called; their callers are counted
         calls = []
         for job in jobs.values():
             if not isinstance(job, dict):
