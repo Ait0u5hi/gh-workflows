@@ -347,7 +347,7 @@ It asks GitHub about the target. Pushes to public repositories, and to private o
 `public-bound`, are checked with `check-public-text.py` and a pinned gitleaks; only what the target does not have
 yet can block. Other private repositories and folders on the same machine are left alone.
 `python3 scripts/push-check.py --help` has the details: what is checked, how to let a false alarm through, and how
-a clone's own hooks keep running. It needs Linux, Python 3.9+, git 2.31+ and a signed-in `gh`.
+a clone's own hooks keep running. It needs Linux, Python 3.9+, git 2.32+ and a signed-in `gh`.
 
 It stops accidents, not intent: `git push --no-verify` skips it, and so does anything that writes to GitHub
 without a push from this machine.

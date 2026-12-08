@@ -5,9 +5,10 @@ A branch pushed to a public repository is public at once; a workflow that runs a
 `install` puts this check in front of every push of the current user, in every clone, through one folder
 of git hooks (`git config --global core.hooksPath`).
 
-  push-check.py install --names FILE|none [--email ADDRESS ...] [--dest DIR]
+  push-check.py install --names FILE|none [--email ADDRESS|none ...] [--dest DIR]
       copy this check (as committed in this checkout) and a pinned, checksum-verified gitleaks to DIR
-      (default: ~/.local/share/push-check) and turn it on. Run it again to update.
+      (default: ~/.local/share/push-check) and turn it on. Run `install` again to update; an option that is
+      left out then keeps its value.
   push-check.py status [FOLDER ...]
       say whether it is on and which version runs, and list the clones under each FOLDER, among those with
       a network remote, whose pushes or hooks it does not reach. Exit 1 when it is off or a clone is listed.
@@ -22,10 +23,12 @@ machine is never checked. A network target that GitHub cannot answer for is trea
 
 What is checked: only what the target does not have yet, so older problems never block a push.
   - check-public-text.py --new: files and commit messages;
-  - private names in branch and tag names and in author and committer lines, and the message of each tag;
-  - gitleaks with its built-in rules (a repository's own .gitleaks.toml is not used);
-  - when --email was given: that each commit's author and committer address is one of those, so a commit
-    made with a personal or machine address is not published. GitHub's own committer address is always fine.
+  - private names in branch and tag names and in author, committer and tagger lines, and the message of each tag;
+  - gitleaks with its built-in rules: files, commit messages and tag messages. It gets the new files as plain
+    files, so no git setting or attribute hides one, and a repository's own .gitleaks.toml or .gitleaksignore is
+    not used. Files the rules skip by name (lock files, images) and binary files (with a NUL byte) are not read;
+  - when --email was given: that each commit's author and committer address and each tag's tagger address is one
+    of those, so a personal or machine address is not published. GitHub's own committer address is always fine.
 A check that cannot run refuses the push.
 
 A false alarm is let through where it is, visibly: the marker `public-text: allow` or `gitleaks:allow` on the
@@ -43,6 +46,7 @@ Exit 0 = nothing to refuse, 1 = refused (hook) or not fully on (status), 2 = bad
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import importlib.util
 import io
@@ -68,12 +72,16 @@ GITLEAKS_SHA256 = {  # of gitleaks_<version>_linux_<arch>.tar.gz, from the relea
     "arm64": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080",
     "x64": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
 }
+PLANTED = "ghp_" + "x7Kq9ZbT2mVw4RnY8sLd1HfJ6cPa3GuE5oXi"  # made up; gitleaks must find it in every run
+# gitleaks takes a file with one of these anywhere in its name for an archive, and skips it.
+ARCHIVE_ENDING = re.compile(r"(?i)\.(?=7z|br|bz2|gz|lz|mz|rar|s2|sz|tar|xz|zip|zst|zz)")
 ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "amd64": "x64"}
 
 PASSED_ON = (
     "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
     "prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge",
     "pre-push", "post-rewrite", "pre-auto-gc", "sendemail-validate",
+    "p4-changelist", "p4-prepare-changelist", "p4-post-changelist", "p4-pre-submit",
     "pre-receive", "update", "post-receive", "post-update",
 )
 # Git behaves differently as soon as one of the first two exists, and runs the others on every ref or
@@ -152,11 +160,14 @@ def target_state(url):
 
 
 def new_range(url, tips, remote_shas):
-    """(git revision arguments for the commits the target lacks, whether there are any).
+    """(git revision arguments for the commits the target lacks or None, the objects its refs point to).
 
     The target itself is asked what it has: tracking refs may describe another address or an old state."""
-    p = subprocess.run(["git", "ls-remote", url], capture_output=True, encoding="utf-8", errors="replace",
-                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    try:
+        p = subprocess.run(["git", "ls-remote", url], capture_output=True, encoding="utf-8", errors="replace",
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=60)
+    except subprocess.TimeoutExpired:
+        raise Refuse("the target did not say within a minute what it has") from None
     have = {line.split("\t")[0] for line in p.stdout.splitlines()} if p.returncode == 0 else set()
     have |= set(remote_shas)
     known = []
@@ -166,13 +177,15 @@ def new_range(url, tips, remote_shas):
         if kind == "commit":
             known.append(sha)
     revs = "".join(f"{t}\n" for t in tips) + "".join(f"^{s}\n" for s in known)
-    new, edge = 0, []
+    new, edge = set(), []
     for line in git("rev-list", "--boundary", "--stdin", stdin=revs).splitlines():
         if line.startswith("-"):
             edge.append(line[1:])  # the target's newest commits below the new ones: all that must be left out
         else:
-            new += 1
-    return [*tips, "--not", *edge] if edge else list(tips), new
+            new.add(line)
+    # A tip the target has is left out: it can lie beside the edge, and its commits would then count as new.
+    tips = [t for t in dict.fromkeys(tips) if t in new]
+    return ([*tips, "--not", *edge] if edge else tips) or None, have
 
 
 # --- the checks -------------------------------------------------------------------------------------------
@@ -193,75 +206,120 @@ def config(root):
         raise Refuse(f"cannot read {path.name}: {e}; run push-check.py install again") from None
 
 
-def text_problems(cpt, refs, revs, emails=()):
-    """Findings of the public-text check, of ref names, tag messages and commit identities."""
+def new_tags(refs, have):
+    """(tagger line, message) of each tag object that is pushed and that the target does not have."""
+    for sha, _ref in refs:
+        while sha not in have and git("cat-file", "-t", sha).strip() == "tag":
+            head, _, message = git("cat-file", "tag", sha).partition("\n\n")
+            yield next((ln for ln in head.split("\n") if ln.startswith("tagger ")), ""), message
+            sha = re.match(r"object (\S+)", head).group(1)
+
+
+def text_problems(cpt, refs, tags, revs, emails=()):
+    """Findings of the public-text check, of ref names, tag messages and identities."""
     out = []
-    for sha, ref in refs:
+
+    def identity(where, name, email, always_fine=""):
+        if cpt.names_in(f"{name} <{email}>"):
+            out.append(f"{where}: [name] a private name (not shown)")
+        elif emails and email.lower() not in emails and email != always_fine:
+            out.append(f"{where}: [identity] an address that is not on your list (not shown)")
+
+    for _sha, ref in refs:
         name = re.sub(r"^refs/(?:heads|tags|notes)/", "", ref)
         # The other text rules do not apply to a ref name: a branch may be named after a work item.
         if cpt.names_in(name) or cpt.names_in(re.sub(r"[/_.-]+", " ", name)):
             out.append("(a branch or tag name): [name] a private name (not shown)")
-        while git("cat-file", "-t", sha).strip() == "tag":
-            head, _, message = git("cat-file", "tag", sha).partition("\n\n")
-            tagger = "\n".join(ln for ln in head.splitlines() if ln.startswith("tagger "))
-            if cpt.names_in(tagger):
-                out.append("a tag's tagger line: [name] a private name (not shown)")
-            out += cpt.text_findings(message, lambda n: f"a tag message, line {n}", code_aware=False)
-            sha = re.match(r"object (\S+)", head).group(1)
+    for tagger, message in tags:
+        m = re.match(r"tagger (.*)<([^>]*)>", tagger)
+        if m:
+            identity("a tag's tagger", m.group(1).strip(), m.group(2))
+        out += cpt.text_findings(message, lambda n: f"a tag message, line {n}", code_aware=False)
     if revs:
-        for line in git("log", "--format=%H%x00author%x00%an%x00%ae%n%H%x00committer%x00%cn%x00%ce", *revs).splitlines():
+        for line in git("log", "--no-show-signature", "--encoding=UTF-8",
+                        "--format=%H%x00author%x00%an%x00%ae%n%H%x00committer%x00%cn%x00%ce", *revs).split("\n")[:-1]:
             commit, role, name, email = line.split("\0")
-            if cpt.names_in(f"{name} <{email}>"):
-                out.append(f"commit {commit[:12]} {role}: [name] a private name (not shown)")
-            elif emails and email.lower() not in emails and (role, email) != ("committer", GITHUB_COMMITTER):
-                out.append(f"commit {commit[:12]} {role}: [identity] an address that is not on your list (not shown)")
+            identity(f"commit {commit[:12]} {role}", name, email, GITHUB_COMMITTER if role == "committer" else "")
         out += cpt.check_new(".", revs)
     return out
 
 
-def merge_text(cpt, revs):
-    """The lines that merge commits add themselves. gitleaks reads `git log -p`, which shows no merge."""
+def secret_problems(program, cpt, tags, revs):
+    """Secrets in the new commits and tags that the old version of the same file did not have.
+
+    gitleaks can read git history itself, but then sees what `git log -p` prints under the user's settings, which
+    can be nothing. Here it reads a folder with the old and new version of each changed file."""
+    with tempfile.TemporaryDirectory(prefix="push-check-") as tmp:
+        folder, numbers, versions = Path(tmp) / "files", {}, []
+
+        def put(path, text, key=None):
+            """Write a text under its number and its own path, by which the rules decide; return the number."""
+            key = key or len(numbers)
+            if key not in numbers:
+                n = numbers[key] = len(numbers)
+                parts = [p if p not in ("", ".", "..", ".git") else "_" for p in path.split("/")]
+                target = folder.joinpath(str(n), *parts[:-1], ARCHIVE_ENDING.sub("_", parts[-1]))
+                target.parent.mkdir(parents=True)
+                # The space: a text that starts like a binary file would be skipped.
+                target.write_bytes(b" " + text.encode("utf-8", "replace"))
+            return numbers[key]
+
+        planted = put("planted", PLANTED + "\n")
+        for _tagger, message in tags:
+            versions.append(("a tag message", put("message", message), []))
+        with cpt.Objects(".") as objects:
+            def put_blob(path, blob):
+                return put(path, cpt.decode(objects.read(blob)) or "", (path, blob))
+
+            for sha, parents in cpt.commits(".", *revs) if revs else ():
+                versions.append((f"commit {sha[:12]} message", put("message", cpt.message(objects, sha)), []))
+                for rel, olds, mode, blob in cpt.own_changes(".", sha, parents):
+                    if mode != cpt.GITLINK:
+                        where = "(a file path that is not shown)" if cpt.names_in(rel) else cpt.printable(rel)
+                        versions.append((f"commit {sha[:12]} {where}", put_blob(rel, blob),
+                                         [put_blob(old, b) for old, m, b in olds if m != cpt.GITLINK]))
+        found = run_gitleaks(program, folder, Path(tmp) / "report.json")
+    if not found[planted]:
+        raise Refuse("gitleaks did not find the example planted for it")
     out = []
-    with cpt.Objects(".") as objects:
-        for sha, parents in cpt.commits(".", "--merges", *revs):
-            for _rel, olds, mode, blob in cpt.own_changes(".", sha, parents):
-                if mode == cpt.GITLINK:
-                    continue
-                old = {ln for _p, m, b in olds if m != cpt.GITLINK
-                       for ln in (cpt.decode(objects.read(b)) or "").splitlines()}
-                out += [ln for ln in (cpt.decode(objects.read(blob)) or "").splitlines() if ln not in old]
-    return "\n".join(out)
+    for where, new, olds in versions:
+        known = collections.Counter()
+        for old in olds:
+            known |= collections.Counter((rule, secret) for rule, secret, _line in found[old])
+        for rule, secret, line in found[new]:
+            if known[rule, secret] > 0:
+                known[rule, secret] -= 1
+            else:
+                out.append(f"{where}:{line}: [secret] {rule} (not shown)")
+    return out
 
 
-def run_gitleaks(program, cpt, revs):
-    """Problems as text. gitleaks exits 1 for a finding and for an error alike, so a finding gets its own code."""
+def run_gitleaks(program, folder, report):
+    """{number of the file: [(rule, secret, line)]} for a folder of <number>/<path>."""
     if not os.access(program, os.X_OK):
         raise Refuse("gitleaks is not installed; run push-check.py install again")
-    base = ["--redact", "--no-banner", "--no-color", "--verbose", "--exit-code", "3", "--log-level", "error"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("GITLEAKS_")}
     env["GITLEAKS_CONFIG_TOML"] = "[extend]\nuseDefault = true\n"
-    runs = [(["git", "--log-opts", " ".join(revs), *base, "."], None)]
-    merged = merge_text(cpt, revs)
-    if merged:
-        runs.append((["stdin", *base], merged))
-    out = []
-    for args, text in runs:
-        p = subprocess.run([program, *args], input=text, capture_output=True, encoding="utf-8", errors="replace", env=env)
-        if p.returncode == 3:
-            found = "\n".join(ln for ln in p.stdout.strip().splitlines() if not re.match(r"(?:Author|Email):", ln))
-            out.append("gitleaks found what looks like a secret" + (" in a merge commit" if text else "") + ":\n" + found)
-        elif p.returncode != 0 or "ERR" in p.stderr:
-            raise Refuse(f"gitleaks could not finish: {p.stderr.strip()[-400:]}")
-    return out
+    p = subprocess.run([program, "dir", "--no-banner", "--no-color", "--exit-code", "3", "--log-level", "error",
+                        "--report-format", "json", "--report-path", str(report), "."],
+                       cwd=folder, env=env, capture_output=True, encoding="utf-8", errors="replace")
+    # 3 is a finding, and there is always the planted one; some errors are only said on standard error.
+    if p.returncode not in (0, 3) or "ERR" in p.stderr:
+        raise Refuse(f"gitleaks could not finish: {p.stderr.strip()[-400:]}")
+    found = collections.defaultdict(list)
+    for f in json.loads(report.read_text(encoding="utf-8")) if report.is_file() else ():
+        found[int(f["File"].split("/")[0])].append((f["RuleID"], f["Secret"], f["StartLine"]))
+    return found
 
 
 def cmd_hook(a):
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"  # a local `git replace` must not hide what the push sends
     refs, remote_shas, unseen = [], [], False
-    for line in sys.stdin.read().splitlines():
+    for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
         if not line.strip():
             continue
-        _local_ref, sha, ref, remote_sha = line.split()
+        # From the right: the local ref comes first, as the user typed it, and may hold spaces (:/some text).
+        sha, ref, remote_sha = line.rsplit(" ", 3)[-3:]
         if remote_sha.strip("0"):
             remote_shas.append(remote_sha)
             unseen = unseen or not git("cat-file", "-t", remote_sha, check=False)
@@ -294,10 +352,11 @@ def cmd_hook(a):
             if not commit:
                 raise Refuse("a pushed ref does not point to a commit; push it with --no-verify if that is meant")
             tips.append(commit)
-        revs, new = new_range(a.url, tips, remote_shas)
-        problems = text_problems(cpt, refs, revs if new else None, cfg["emails"])
-        if new:
-            problems += run_gitleaks(str(root / "bin" / f"gitleaks-{GITLEAKS_VERSION}"), cpt, revs)
+        revs, have = new_range(a.url, tips, remote_shas)
+        tags = list(new_tags(refs, have))
+        problems = text_problems(cpt, refs, tags, revs, cfg["emails"])
+        if revs or tags:
+            problems += secret_problems(gitleaks_path(root), cpt, tags, revs)
     except Exception as e:  # whatever went wrong, the push was not checked
         said = str(e) if isinstance(e, (Refuse, RuntimeError)) else getattr(e, "strerror", None) or type(e).__name__
         problems = [f"the check could not run: {said}"]
@@ -309,7 +368,7 @@ def cmd_hook(a):
         lines.append("  The target has commits this clone does not: run `git fetch` first, then push again.")
     lines.append("  Change the commits (git commit --amend, git rebase) and push again.")
     for n, line in enumerate(lines):
-        if cpt and cpt.names_in(line):  # a path or an author that gitleaks or git prints, or the target's own name
+        if cpt and cpt.names_in(line):  # a path that git or gitleaks prints, or the target's own name
             line = "  (a line that holds a private name is not shown)" if n else "push-check: refused, nothing was pushed."
         print(line.encode("ascii", "backslashreplace").decode(), file=sys.stderr)
     return 1
@@ -322,7 +381,19 @@ def default_dest():
 
 
 def global_hooks_path():
-    return git("config", "--global", "--get", "core.hooksPath", check=False).strip()
+    return git("config", "--global", "--type=path", "--get", "core.hooksPath", check=False).strip()
+
+
+def gitleaks_path(root):
+    return root / "bin" / f"gitleaks-{GITLEAKS_VERSION}"
+
+
+def gitleaks_works(program):
+    try:
+        p = subprocess.run([program, "version"], capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        return p.returncode == 0 and GITLEAKS_VERSION in p.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def fetch_gitleaks(target):
@@ -357,7 +428,11 @@ def cmd_install(a):
     current = global_hooks_path()
     if current and Path(current).expanduser() != hooks:
         raise Refuse(f"core.hooksPath is already set to {current}; remove it first (git config --global --unset core.hooksPath)")
-    names = a.names
+    before = config(dest) if (dest / "config.json").is_file() else {}
+    names = a.names or before.get("names")
+    if not names:
+        raise Refuse("say which private names to look for: --names FILE, or --names none")
+    emails = before.get("emails", []) if a.email is None else sorted({e.lower() for e in a.email} - {"none"})
     if names != "none":
         names = str(Path(names).expanduser().absolute())
         if not Path(names).is_file():
@@ -367,10 +442,9 @@ def cmd_install(a):
     version = dest / "versions" / commit
     for name in FILES:
         write(version / name, git("-C", str(HERE), "show", f"{commit}:./{name}").encode("utf-8"), 0o755)
-    gitleaks = dest / "bin" / f"gitleaks-{GITLEAKS_VERSION}"
-    if not gitleaks.is_file():
-        fetch_gitleaks(gitleaks)
-    write(dest / "config.json", json.dumps({"names": names, "emails": sorted({e.lower() for e in a.email})}, indent=2).encode() + b"\n", 0o600)
+    if not gitleaks_works(gitleaks_path(dest)):
+        fetch_gitleaks(gitleaks_path(dest))
+    write(dest / "config.json", json.dumps({"names": names, "emails": emails}, indent=2).encode() + b"\n", 0o600)
     dispatch = DISPATCH.format(check=shlex.quote(str(version / "push-check.py"))).encode()
     for name in PASSED_ON:
         write(hooks / name, dispatch, 0o755)
@@ -391,9 +465,13 @@ def cmd_uninstall(a):
 
 
 def clones(folder):
+    """Each clone, worktree and bare repository under the folder."""
     for top, dirs, files in os.walk(folder):
         if ".git" in dirs or ".git" in files:
             yield Path(top)
+        elif "HEAD" in files and "objects" in dirs and "refs" in dirs:
+            yield Path(top)
+            dirs[:] = []
         dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv")]
 
 
@@ -418,17 +496,19 @@ def cmd_status(a):
     for folder in a.folders:
         for clone in clones(folder):
             common = git("-C", str(clone), "rev-parse", "--path-format=absolute", "--git-common-dir", check=False).strip()
-            if not common or common in seen:
+            # The value in force there: from the clone, one worktree of it, or a file that its config includes.
+            own = git("-C", str(clone), "config", "--type=path", "--get", "core.hooksPath", check=False).strip()
+            if not common or (common, own) in seen:
                 continue
-            seen.add(common)
+            first = all(c != common for c, _own in seen)
+            seen.add((common, own))
             urls = git("-C", str(clone), "remote", "-v", check=False).splitlines()
             if all(is_local(u.split("\t", 1)[1].rsplit(" ", 1)[0]) for u in urls if "\t" in u):
                 continue  # no remote, or only folders on this machine: nothing to make public
-            own = git("-C", str(clone), "config", "--local", "--get", "core.hooksPath", check=False).strip()
-            if own:
+            if own != hooks:
                 print(f"not reached: {clone} sets core.hooksPath to {own}")
                 ok = False
-            for name in NOT_PASSED_ON:
+            for name in NOT_PASSED_ON if first else ():
                 if os.access(Path(common) / "hooks" / name, os.X_OK):
                     print(f"hook not run: {clone} has a {name} hook")
                     ok = False
@@ -439,8 +519,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("install", help="install or update, and turn on")
-    p.add_argument("--names", required=True, help="file with private names, one per line; or none")
-    p.add_argument("--email", action="append", default=[], help="an address commits may carry (repeatable)")
+    p.add_argument("--names", help="file with private names, one per line; or none")
+    p.add_argument("--email", action="append", help="an address commits may carry (repeatable); none: any")
     p.add_argument("--dest", default=str(default_dest()))
     p.set_defaults(fn=cmd_install)
     p = sub.add_parser("uninstall", help="turn off")
