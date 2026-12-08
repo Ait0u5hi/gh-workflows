@@ -9,10 +9,12 @@ import importlib.util
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -349,6 +351,48 @@ class TestPrivateData(unittest.TestCase):
         for text in ("127.0.0.1:7480", "8.8.8.8", "172.32.0.1", "version 10.2.3", "the home/ folder", "~/.local/share",
                      "session_id", "src/home/page.rs"):
             self.assertEqual(cpt.text_findings(text, lambda n: "x"), [], text)
+
+    def spellings(self, path):
+        """The path as a file, a log or an address may hold it."""
+        q = lambda t: urllib.parse.quote(t, safe="")  # noqa: E731
+        return (path, path.replace("/", "\\/"), path.replace("/", "\\\\\\/"), path.replace("/", "\\u002f"), path.replace("/", "\\x2F"),
+                q(path), q(path).replace("%2F", "%2f"), q(q(path)), q(path).replace("%", "\\u0025"),
+                path.replace("/", "&#47;"), path.replace("/", "&#x2F;"), "projects/" + re.sub(r"[^A-Za-z0-9]", "-", path),
+                '"' + re.sub(r"[^A-Za-z0-9]", "-", path) + '"', "a\\n" + path)
+
+    def test_a_path_and_a_name_in_other_spellings(self):
+        os.environ["PRIVATE_NAMES"] = "mara_quill"
+        self.addCleanup(os.environ.pop, "PRIVATE_NAMES")
+        cpt.load_names(self.r.root)
+        for top in ("ho" + "me", "Us" + "ers"):
+            for text in self.spellings(f"/{top}/mara_quill/work"):
+                f = cpt.scan(text)
+                self.assertEqual([x.rule for x in f if x.rule != "phrase"], ["name", "home-path"], text)
+                self.assertNotIn("quill", "".join(x.shown for x in f))
+            for text in self.spellings(f"/{top}/sam/work"):
+                self.assertEqual([x.rule for x in cpt.scan(text)], ["home-path"], text)
+        for text in ("mara-quill", "a\\nmara_quill", "x%20mara_quill%2Fy", "to%3Amara%5Fquill"):
+            self.assertEqual([x.rule for x in cpt.scan(text)], ["name"], text)
+        self.assertEqual(len(cpt.scan("mara_quill, mara%5Fquill and mara-quill")), 3)
+        for text in ("maraquill", "mara.quill", "xmara-quill"):
+            self.assertEqual(cpt.scan(text), [], text)
+
+    def test_the_folder_of_one_name_counts_only_below_projects(self):
+        dashed = "-ho" + "me-sam"
+        self.assertEqual([x.rule for x in cpt.scan(f"~/.claude/projects/{dashed}/x.jsonl")], ["home-path"])
+        for text in (f"run {dashed}", f"a{dashed}-x", f"-{dashed}-x", "src%2Fhome%2Fpage.rs", "src\\/home\\/page.rs", "100%", "50%2"):
+            self.assertEqual(cpt.scan(text), [], text)
+
+    def test_a_long_line_of_escapes_takes_no_minutes(self):
+        long = ("\\" * 300000, "%25" * 100000, "&#" * 100000, "-home" * 100000, "projects/-home-" + "-" * 300000,
+                "-home-" + "a" * 300000, "-home-" + "a-" * 100000)
+        code = ("import importlib.util,resource,sys;s=importlib.util.spec_from_file_location('c',sys.argv[1]);"
+                "c=importlib.util.module_from_spec(s);s.loader.exec_module(c);c.scan(sys.stdin.read());"
+                "print(resource.getrusage(resource.RUSAGE_SELF).ru_utime)")
+        for text in long:
+            p = subprocess.run([sys.executable, "-c", code, str(SCRIPT)], input=text, capture_output=True, encoding="utf-8",
+                               timeout=120)
+            self.assertLess(float(p.stdout), 20, text[:20])
 
     def test_staged_private_text_is_refused_though_the_working_file_is_clean(self):
         self.r.write({"docs/a.md": "on ZANZIBOX\n"})
