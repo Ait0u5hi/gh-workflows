@@ -3,7 +3,7 @@
 
 # Checks catalog
 
-Every check this library provides, what it refuses, how it is reached, and whether it blocks by default. `scripts/checks_matrix.py` reports which of these a given repo actually runs, through which entry point, at which ref and in which mode, so a check that is adopted but not enforced shows up as such.
+Every check this library provides, what it refuses, how it is reached, and whether it blocks by default. `scripts/checks_matrix.py` reports which of these a given repo actually runs, through which entry point, at which ref and in which mode. A call that its own `if:` switches off is left out, and one that an `if:` may skip or that cannot fail the job is not shown as enforced.
 
 ## Rules
 
@@ -27,7 +27,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 | `windows-footguns` | Python that breaks on Windows (bare os.killpg / os.fork / signal.SIGKILL, os.kill(pid, 0), open() without encoding=, ...) | enforce | `reusable-crossplatform-lint.yml`, `actions/windows-footguns` | `windows-footguns` | `scripts/check-windows-footguns.py` |
 | `content-scan` | Text matching the caller's forbidden-pattern list (private hostnames, internal jargon, journal-voice phrases) | enforce | `reusable-content-scan.yml`, `actions/content-scan` | `content-scan` | `scripts/content-scan.sh` |
 | `contributor-check` | A PR whose commit author emails have no mapping under contributors/emails/ | enforce | `reusable-contributor-check.yml` | - | - |
-| `doc-commands` | A gh or git command in a doc's fenced block whose flag value the tool rejects | enforce | `reusable-doc-commands.yml` | `doc-commands` | `scripts/check-doc-commands.py` |
+| `doc-commands` | In a doc's fenced shell blocks, a `--state` value that gh rejects (gh search issues/prs, gh issue list, gh pr list), or a gh or git command that does not split into shell words | enforce | `reusable-doc-commands.yml` | `doc-commands` | `scripts/check-doc-commands.py` |
 | `repo-docs` | A repo missing CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE or the PR template, or whose CONTRIBUTING does not link the shared standard | enforce | `reusable-repo-docs.yml` | `repo-docs` | `scripts/check-repo-docs.py` |
 | `pr-title` | A PR title that is not a Conventional Commit | enforce | `reusable-pr-title.yml` | - | - |
 | `gitleaks` | A secret in the commits of the pull request or push (the whole history on a schedule, on dispatch, or with the local scanner) | enforce | `reusable-security.yml` | - | - |
@@ -78,7 +78,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 
 ### `doc-commands`: Documented commands are runnable
 
-- Refuses: A gh or git command in a doc's fenced block whose flag value the tool rejects
+- Refuses: In a doc's fenced shell blocks, a `--state` value that gh rejects (gh search issues/prs, gh issue list, gh pr list), or a gh or git command that does not split into shell words
 - Red case: upstream: NousResearch/hermes-agent CONTRIBUTING.md documented `gh search prs --state all`, which gh rejects
 - Mode: enforce
 - CI: `reusable-doc-commands.yml`
@@ -133,7 +133,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - CI: `reusable-codeql.yml`
 - Pre-commit: -
 - Script: -
-- Note: Results go to the Security tab. The job is skipped on private personal-account repos (no code scanning there), so it reports nothing on them.
+- Note: Results go to the Security tab. The job is skipped on every repo whose visibility is private, so it reports nothing there.
 
 ### `dependency-review`: Dependency review
 

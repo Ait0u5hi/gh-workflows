@@ -78,6 +78,36 @@ def _entry_exists(root: Path, uses: str) -> bool:
     return False
 
 
+def _inputs(root: Path, uses: str) -> dict:
+    """The inputs a reusable workflow or composite action declares."""
+    path = root / uses
+    if not path.is_file():
+        path = next(p for p in (path / "action.yml", path / "action.yaml") if p.is_file())
+    data = _yaml().safe_load(path.read_text(encoding="utf-8"))
+    on = data.get("on", data.get(True))  # PyYAML reads the key `on` as True
+    if isinstance(on, dict):
+        data = on.get("workflow_call") or {}
+    return data.get("inputs") or {}
+
+
+def _input_problems(check: dict, item: dict, root: Path) -> list[str]:
+    """Where the catalog's switches disagree with the inputs the entry point really has."""
+    errs, inputs, uses = [], _inputs(root, item["uses"]), item["uses"]
+    gate = item["enabled_by"]
+    if gate is not None:
+        if gate not in inputs:
+            errs.append(f"{check['id']}: {uses} has no input `{gate}`")
+        elif (inputs[gate] or {}).get("default") is not item["enabled_default"]:
+            errs.append(f"{check['id']}: {uses}: input `{gate}` does not default to {item['enabled_default']}")
+    flip = check.get("enforce_input")
+    if flip is not None:
+        if flip not in inputs:
+            errs.append(f"{check['id']}: {uses} has no input `{flip}`")
+        elif (inputs[flip] or {}).get("default") is not (check.get("mode") == "enforce"):
+            errs.append(f"{check['id']}: mode is {check.get('mode')}, but {uses}'s `{flip}` defaults the other way")
+    return errs
+
+
 def validate(catalog: dict, root: Path) -> list[str]:
     """Every structural problem in the catalog, as human-readable strings."""
     root = Path(root)
@@ -125,6 +155,8 @@ def validate(catalog: dict, root: Path) -> list[str]:
             uses = item["uses"]
             if not isinstance(uses, str) or not _entry_exists(root, uses):
                 errs.append(f"{cid}: CI entry point {uses!r} is not a workflow or action in this repo")
+            else:
+                errs += _input_problems({**check, "id": cid}, item, root)
             if item["enabled_by"] is not None and not isinstance(item["enabled_default"], bool):
                 errs.append(f"{cid}: {uses}: `enabled_default` must be true or false")
         script = eps.get("script")

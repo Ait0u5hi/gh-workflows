@@ -186,6 +186,119 @@ class Matrix(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
 
+LIB = "ExampleOrg/gh-workflows"
+SECURITY = LIB + "/.github/workflows/reusable-security.yml" + "@v2"
+SCAN = LIB + "/actions/content-scan" + "@v2"
+
+
+class HowACallIsWritten(unittest.TestCase):
+    """A check that is switched off, may be skipped, or cannot fail the job is not shown as enforced."""
+
+    def report(self, files):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for rel, content in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+        r = run("--json", str(root))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["repos"][0]
+
+    def modes(self, files):
+        return [r["mode"] for r in self.report(files)["runs"]]
+
+    def job(self, **extra):
+        return self.modes({".github/workflows/ci.yml": {"on": "push", "jobs": {"j": {"uses": SECURITY, **extra}}}})
+
+    def step(self, job=None, **extra):
+        steps = [{"uses": SCAN, **extra}]
+        return self.modes({".github/workflows/ci.yml": {
+            "on": "push", "jobs": {"j": {"runs-on": "x", "steps": steps, **(job or {})}}}})
+
+    def test_plain_calls_enforce(self):
+        self.assertEqual(self.job(), ["enforce"])
+        self.assertEqual(self.step(), ["enforce"])
+
+    def test_a_literal_false_is_not_a_run(self):
+        for value in (False, "false", "${{ false }}"):
+            with self.subTest(value=value):
+                self.assertEqual(self.job(**{"if": value}), [])
+                self.assertEqual(self.step(**{"if": value}), [])
+                self.assertEqual(self.step(job={"if": value}), [])
+
+    def test_a_literal_true_changes_nothing(self):
+        self.assertEqual(self.job(**{"if": "${{ true }}"}), ["enforce"])
+
+    def test_an_if_expression_is_conditional(self):
+        for value in ("${{ !github.event.repository.private }}", "github.ref == 'x'", "${{ a }} && ${{ false }}"):
+            with self.subTest(value=value):
+                self.assertEqual(self.job(**{"if": value}), ["conditional"])
+                self.assertEqual(self.step(**{"if": value}), ["conditional"])
+
+    def test_continue_on_error(self):
+        self.assertEqual(self.step(**{"continue-on-error": True}), ["report"])
+        self.assertEqual(self.step(job={"continue-on-error": True}), ["report"])
+        self.assertEqual(self.step(**{"continue-on-error": "${{ matrix.soft }}"}), ["unknown"])
+        self.assertEqual(self.step(**{"continue-on-error": False}), ["enforce"])
+
+    def test_default_stages_apply_when_the_hook_sets_none(self):
+        def config(hook):
+            return {".pre-commit-config.yaml": {"default_stages": ["manual"], "repos": [
+                {"repo": f"https://github.com/{LIB}", "rev": "v2", "hooks": [hook]}]}}
+        self.assertEqual(self.modes(config({"id": "repo-docs"})), ["report"])
+        self.assertEqual(self.modes(config({"id": "repo-docs", "stages": ["pre-commit"]})), ["enforce"])
+
+    def test_the_library_name_is_matched_in_any_case(self):
+        uses = SECURITY.replace("gh-workflows", "GH-Workflows")
+        self.assertEqual(self.modes({".github/workflows/ci.yml": {"on": "push", "jobs": {"j": {"uses": uses}}}}),
+                         ["enforce"])
+
+    def test_a_check_inside_the_repos_own_composite_action_counts(self):
+        files = {
+            ".github/workflows/ci.yml": {"on": "push", "jobs": {"j": {"runs-on": "x", "steps": [
+                {"uses": "./.github/actions/x"}]}}},
+            ".github/actions/x/action.yml": {"runs": {"using": "composite", "steps": [
+                {"uses": SCAN}, {"uses": "./.github/actions/x"}]}},  # refers to itself: must end
+        }
+        self.assertEqual(self.modes(files), ["enforce"])
+        files[".github/workflows/ci.yml"]["jobs"]["j"]["steps"][0]["if"] = False
+        self.assertEqual(self.modes(files), [])
+
+    def test_a_workflow_that_only_runs_when_called_needs_a_caller(self):
+        files = {".github/workflows/called.yml": {"on": {"workflow_call": {}}, "jobs": {"j": {"uses": SECURITY}}}}
+        self.assertEqual(self.modes(files), [])
+        files[".github/workflows/ci.yml"] = {"on": "push", "jobs": {"j": {"uses": "./.github/workflows/called.yml"}}}
+        self.assertEqual(self.modes(files), ["enforce"])
+        caller = files[".github/workflows/ci.yml"]["jobs"]["j"]
+        caller["if"] = "github.ref == 'x'"
+        self.assertEqual(self.modes(files), ["conditional"])
+        caller["if"] = False
+        self.assertEqual(self.modes(files), [])
+        files[".github/workflows/called.yml"]["jobs"]["again"] = {"uses": "./.github/workflows/called.yml"}
+        self.assertEqual(self.modes(files), [])  # calls itself: must end
+
+    def test_a_malformed_workflow_does_not_lose_the_report(self):
+        rep = self.report({
+            ".github/workflows/bad.yml": {"on": "push", "jobs": {"j": {"steps": 3}}},
+            ".github/workflows/ci.yml": {"on": "push", "jobs": {"j": {"uses": SECURITY}}},
+        })
+        self.assertEqual([r["check"] for r in rep["runs"]], ["gitleaks"])
+        self.assertTrue(any("bad.yml" in u for u in rep["unknown"]), rep["unknown"])
+
+    def test_a_malformed_pre_commit_config_does_not_lose_the_report(self):
+        entry = {"repo": f"https://github.com/{LIB}", "rev": "v2"}
+        for config in ({"repos": 3}, {"repos": [{**entry, "hooks": 3}]},
+                       {"repos": [{**entry, "hooks": [{"id": "repo-docs", "stages": 3}]}]}):
+            with self.subTest(config=config):
+                rep = self.report({
+                    ".pre-commit-config.yaml": config,
+                    ".github/workflows/ci.yml": {"on": "push", "jobs": {"j": {"uses": SECURITY}}},
+                })
+                self.assertEqual([r["check"] for r in rep["runs"]], ["gitleaks"])
+                self.assertTrue(any("pre-commit-config" in u for u in rep["unknown"]), rep["unknown"])
+
+
 class Argv(unittest.TestCase):
     def test_help_has_no_side_effects(self):
         cwd = Path(tempfile.mkdtemp())

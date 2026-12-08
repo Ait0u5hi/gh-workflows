@@ -27,7 +27,8 @@ intro: >-
   Every check this library provides, what it refuses, how it is reached, and
   whether it blocks by default. `scripts/checks_matrix.py` reports which of
   these a given repo actually runs, through which entry point, at which ref and
-  in which mode, so a check that is adopted but not enforced shows up as such.
+  in which mode. A call that its own `if:` switches off is left out, and one that
+  an `if:` may skip or that cannot fail the job is not shown as enforced.
 
 rules:
   - title: One implementation, three entry points
@@ -144,7 +145,10 @@ checks:
 
   - id: doc-commands
     title: Documented commands are runnable
-    refuses: A gh or git command in a doc's fenced block whose flag value the tool rejects
+    refuses: >-
+      In a doc's fenced shell blocks, a `--state` value that gh rejects (gh search
+      issues/prs, gh issue list, gh pr list), or a gh or git command that does not
+      split into shell words
     red_case: "upstream: NousResearch/hermes-agent CONTRIBUTING.md documented `gh search prs --state all`, which gh rejects"
     mode: enforce
     entry_points:
@@ -220,8 +224,8 @@ checks:
       pre_commit_id: null
       script: null
     note: >-
-      Results go to the Security tab. The job is skipped on private personal-account
-      repos (no code scanning there), so it reports nothing on them.
+      Results go to the Security tab. The job is skipped on every repo whose
+      visibility is private, so it reports nothing there.
 
   - id: dependency-review
     title: Dependency review

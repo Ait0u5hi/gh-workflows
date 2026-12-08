@@ -92,6 +92,28 @@ class CatalogShape(unittest.TestCase):
         self.assertTrue(any("reusable-nope.yml" in e for e in errs), errs)
 
 
+    def _changed(self, cid, change):
+        cat = copy.deepcopy(load())
+        change(next(c for c in cat["checks"] if c["id"] == cid))
+        return cc.validate(cat, REPO)
+
+    def test_validate_refuses_a_mode_its_enforce_input_contradicts(self):
+        errs = self._changed("osv", lambda c: c.update(mode="enforce"))
+        self.assertTrue(any("fail-on-vuln" in e for e in errs), errs)
+
+    def test_validate_refuses_an_enforce_input_the_workflow_does_not_have(self):
+        errs = self._changed("osv", lambda c: c.update(enforce_input="no-such-input"))
+        self.assertTrue(any("no-such-input" in e for e in errs), errs)
+
+    def test_validate_refuses_an_enabling_input_the_workflow_does_not_have(self):
+        errs = self._changed("ruff", lambda c: c["entry_points"]["ci"][0].update(enabled_by="no-such-input"))
+        self.assertTrue(any("no-such-input" in e for e in errs), errs)
+
+    def test_validate_refuses_a_wrong_enabled_default(self):
+        errs = self._changed("ruff", lambda c: c["entry_points"]["ci"][0].update(enabled_default=False))
+        self.assertTrue(any("run-ruff" in e for e in errs), errs)
+
+
 class ReusableCoverage(unittest.TestCase):
     def test_every_reusable_maps_to_a_catalog_id(self):
         self.assertEqual(cc.uncovered_reusables(load(), REPO), [])

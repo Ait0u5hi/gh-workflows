@@ -31,7 +31,7 @@
 
 - id: doc-commands
   name: doc-commands (documented commands are runnable)
-  description: Refuse a gh/git command in a doc whose flag value the tool rejects. Same script as reusable-doc-commands.yml.
+  description: Refuse a gh --state value in a doc that gh rejects, or a gh/git command that does not split into shell words. Same script as reusable-doc-commands.yml.
   entry: scripts/check-doc-commands.py
   language: script
   # The CI entry point's default `paths` input; override `files:` to check more docs.
