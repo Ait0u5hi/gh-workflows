@@ -17,6 +17,9 @@ paths:
   .github/workflows/reusable-crossplatform-lint.yml:
     ignore:
       - 'specifying action "\$/actions/windows-footguns" in invalid format because ref is missing'
+  .github/workflows/reusable-public-scan.yml:
+    ignore:
+      - 'specifying action "\$/actions/public-scan" in invalid format because ref is missing'
   .github/workflows/reusable-repo-docs.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type \{check_run_id'

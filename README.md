@@ -69,6 +69,7 @@ governance — adopt them in any repo, yours or otherwise.
 | `reusable-codeql.yml` | CodeQL code scanning (SAST), matrix by language; SARIF to the Security tab. An analysis failure fails the job; only the SARIF upload is tolerated (no GHAS). **Public repos only** — auto-skips on private personal repos (no GitHub Advanced Security). Caller grants `security-events: write` | `languages` (`["python"]`), `build-mode` (none) |
 | `reusable-security.yml` | gitleaks secret scan over full history — caller must grant `pull-requests: read`. **Org adopters:** `gitleaks-action` needs a `GITLEAKS_LICENSE` secret for organizations (free for individual accounts + public repos) — pass `secrets: GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}`; `scanner: local` runs the runner's own pinned `gitleaks` binary instead (no action, no license key). Runs gitleaks' built-in rules, **not** the scanned repo's `.gitleaks.toml` (a PR could otherwise allowlist everything) unless `use-repo-config: true`; per-finding `.gitleaksignore` fingerprints and inline `gitleaks:allow` comments are still honoured, so review them like code | `scanner` (`action` \| `local`), `use-repo-config` (false); `secrets.GITLEAKS_LICENSE` (optional) |
 | `reusable-content-scan.yml` | ripgrep sweep for **caller-supplied** patterns (private hostnames, internal jargon, journal-voice phrases), from a committed file, an optional `secrets: patterns:`, or both. Ships no wordlist itself. Findings from the secret redact to `path:line` (never the matched text) since public Actions logs are world-readable; the committed file's findings print full lines as before. Always installs its own pinned, SHA-256-verified `rg` 15.2.0 (Linux amd64/arm64 runners only); never uses an `rg` already on the runner. Complements gitleaks: catches leaks that are not secrets. Fails closed: zero active patterns, a symlinked patterns file, or `.gitignore`/`.rgignore`/binary tricks can't turn it green (only the caller's own `exclude` narrows what is scanned) | `patterns-file` (`.github/content-scan-patterns.txt`), `paths` (`.`), `exclude` ("" — whitespace-separated globs to skip), `redact-matches` (`auto`), `pcre2` (false); `secrets.patterns` (optional) |
+| `reusable-public-scan.yml` | looks for private names and secrets in the commits of a pull request or push, and in the pull request's branch name, title and body, with the same checks as the [push check](#push-check). Names come from a secret and are never printed; a run without them fails, except for a pull request from a fork. Only the event's own commits can fail it; `workflow_dispatch` checks the whole history. Home paths, internal ids and insider phrases are printed, and fail it only with `strict` | `runs-on`, `strict` (false); `secrets.private-names` (required, except for forks) |
 | `reusable-osv.yml` | OSV-Scanner dependency-CVE scan; SARIF to the Security tab — caller must grant `security-events: write`. Language-agnostic (auto-detects manifests). The default `action` scanner is a **docker** action; `scanner: local` runs the runner's own pinned `osv-scanner` binary (self-hosted runners without docker) | `scanner` (`action` \| `local`), `scan-args` (`--recursive .`), `fail-on-vuln` (false) |
 | `reusable-dependency-review.yml` | first-party `dependency-review-action` — blocks a PR that adds a vulnerable/disallowed dep. Needs the Dependency Graph (default-on for public repos) | `fail-on-severity` (high) |
 | `reusable-spellcheck.yml` | codespell over the repo (pinned pip install, no action). Reads `.codespellrc` / `[tool.codespell]` for ignores | `codespell-args` ("") |
@@ -115,6 +116,7 @@ Reference intra-org, ref-pinned (`@v2`), same as the reusables:
 | `actions/retry` | run a shell command with retries — wrap flaky installs (`npm ci`, `uv sync`) so CI self-heals on transient network flakes; optional `stdout` output |
 | `actions/detect-changes` | diff changed files against `base-ref` and match caller-supplied `filters` (newline `name: glob…`); emits a JSON `changes` map + `any` bool for job gating. Fails open on push/dispatch. Generalized from hermes-agent's repo-specific classifier |
 | `actions/content-scan` | installs its pinned, SHA-256-verified `rg`, then runs `scripts/content-scan.sh`; used by `reusable-content-scan.yml` |
+| `actions/public-scan` | runs `scripts/push-check.py ci` (pinned, SHA-256-verified gitleaks); used by `reusable-public-scan.yml`. Needs a checkout with `fetch-depth: 0` |
 
 ```yaml
 - uses: Ait0u5hi/gh-workflows/actions/retry@v2
@@ -142,6 +144,7 @@ Reference intra-org, ref-pinned (`@v2`), same as the reusables:
 - `templates/deep-lint.yml` — weekly super-linter sweep
 - `templates/osv.yml` — dependency-CVE scan (copy to `.github/workflows/`)
 - `templates/content-scan.yml` — ripgrep sweep for caller-supplied forbidden patterns; complements gitleaks. Also create `.github/content-scan-patterns.txt` in the caller repo
+- `templates/public-scan.yml` — private names and secrets in a public repo's commits and pull request text. Add the `PRIVATE_NAMES` secret first (for Dependabot too)
 - `templates/dependabot.yml` — copy to `.github/dependabot.yml`; keeps SHA-pinned
   actions current (github-actions ecosystem only — source-dep pins stay manual)
 - `templates/zizmor.yml` — copy to `.github/zizmor.yml` alongside any stub
@@ -329,7 +332,8 @@ to enforce per repo once it has zero false positives there.
 The script-backed checks are also pre-commit hooks
 ([`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml): `windows-footguns`,
 `content-scan`, `public-text`, `doc-commands`, `repo-docs`), running the same
-scripts as the reusables. (`public-text` has no reusable yet.) `python3 scripts/checks_matrix.py <repo> [<repo> ...]` reports which
+scripts as the reusables. (`public-text` reaches CI through `reusable-public-scan.yml`.)
+`python3 scripts/checks_matrix.py <repo> [<repo> ...]` reports which
 catalog checks each local checkout runs, via CI or pre-commit, at which ref and
 in which mode.
 
@@ -350,4 +354,4 @@ yet can block. Other private repositories and folders on the same machine are le
 a clone's own hooks keep running. It needs Linux, Python 3.9+, git 2.32+ and a signed-in `gh`.
 
 It stops accidents, not intent: `git push --no-verify` skips it, and so does anything that writes to GitHub
-without a push from this machine.
+without a push from this machine. `reusable-public-scan.yml` looks for those afterwards.

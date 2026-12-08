@@ -1,0 +1,28 @@
+# Copy to .github/workflows/public-scan.yml in a PUBLIC repository.
+#
+# First add the secret, or every run fails: Settings → Secrets and variables →
+# Actions → New repository secret, name PRIVATE_NAMES, one private name per line
+# (host names, code names, personal names). Pull requests by Dependabot read
+# their own copy: the same under Settings → Secrets and variables → Dependabot.
+name: Public Scan
+
+on:
+  pull_request:
+    # `edited`: the title and body are checked too.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: public-scan-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  public-scan:
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-public-scan.yml@v2
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}

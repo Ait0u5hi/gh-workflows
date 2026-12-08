@@ -3,7 +3,7 @@
 
 Each test has its own home folder, with the check installed there. `gh` is a stand-in that answers for made-up
 repositories, the ssh transport leads to a bare repository in the test's folder, and gitleaks is a stand-in
-that takes the same arguments, skips archives and programs like the real one, and looks for one planted key and the check's
+that takes the same arguments, skips archives, programs and some folders like the real one, and looks for one planted key and the check's
 own planted example.
 A refused push is shown to leave the target unchanged and to name its rule; each kind has a clean push beside it.
 """
@@ -52,6 +52,8 @@ assert sys.argv[1] == "dir" and not [k for k in os.environ if k.startswith("GITL
 assert "useDefault = true" in os.environ["GITLEAKS_CONFIG_TOML"] and not os.path.exists(".gitleaksignore")
 found = []
 for top, _dirs, files in os.walk("."):
+    if any(p.lower().endswith((".v2", ".bin", ".svg", ".pdf")) for p in top.split("/")):
+        continue  # as the real one does
     for name in files:
         if any(e in name.lower() for e in {archive!r}):
             continue  # as the real one does

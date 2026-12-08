@@ -1,0 +1,50 @@
+# Reusable: look for private names and secrets in what a pull request or push
+# makes public: its commits (files and messages), branch name, title and body.
+# Callers: see templates/public-scan.yml
+#
+# It is the second line. A pushed branch is public before any workflow starts,
+# so scripts/push-check.py on the pushing machine is what prevents a leak; this
+# finds one that came from anywhere else. Both run the same checks.
+#
+# Only the commits of the event can fail it, so older text never blocks a pull
+# request. Run it by hand (workflow_dispatch) to check the whole history.
+name: Reusable Public Scan
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        default: ubuntu-latest
+        description: A Linux runner with Python 3.9 or later.
+      strict:
+        type: boolean
+        default: false
+        description: >-
+          Fail for every finding, also home paths, ids of private systems and
+          insider phrases. Off, those are only printed.
+    secrets:
+      private-names:
+        required: false
+        description: >-
+          One private name per line. Without it the run fails, except for a pull
+          request from a fork, which GitHub gives no secrets.
+
+permissions:
+  contents: read
+
+jobs:
+  public-scan:
+    name: public-scan
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # `$/` = this repository at the commit this reusable workflow runs from.
+      - uses: $/actions/public-scan
+        with:
+          private-names: ${{ secrets.private-names }}
+          strict: ${{ inputs.strict }}
