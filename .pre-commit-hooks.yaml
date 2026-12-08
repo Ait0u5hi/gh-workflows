@@ -1,0 +1,46 @@
+# Pre-commit entry point for the script-backed checks in checks.yaml.
+#
+# Each hook runs the SAME script its CI entry point runs (one implementation,
+# three entry points; see docs/checks.md), with the CI entry point's defaults.
+# Hook ids equal the catalog's pre_commit_id; scripts/tests/test_checks_catalog.py
+# fails when the two disagree, and scripts/tests/test_checks_hooks.py runs every
+# entry below against a clean and a red fixture repo.
+#
+# `language: script` runs the entry from this repo's checkout with the system
+# interpreter, so no package install and no network are needed at hook time.
+
+- id: windows-footguns
+  name: windows-footguns (cross-platform footgun lint)
+  description: Refuse Python that breaks on Windows. Same script as reusable-crossplatform-lint.yml.
+  entry: scripts/check-windows-footguns.py
+  language: script
+  types: [python]
+
+- id: content-scan
+  name: content-scan (forbidden-pattern sweep)
+  description: >-
+    Refuse text matching the repo's forbidden-pattern list. Same script as
+    reusable-content-scan.yml, with its default patterns file; needs rg on PATH.
+  # content-scan.sh is configured through the environment (as the composite
+  # action configures it). The exec shim supplies the CI input default only where
+  # the environment leaves PATTERNS_FILE unset.
+  entry: scripts/checks_catalog.py exec --default-env PATTERNS_FILE=.github/content-scan-patterns.txt content-scan.sh
+  language: script
+  pass_filenames: false
+  always_run: true
+
+- id: doc-commands
+  name: doc-commands (documented commands are runnable)
+  description: Refuse a gh --state value in a doc that gh rejects, or a gh/git command that does not split into shell words. Same script as reusable-doc-commands.yml.
+  entry: scripts/check-doc-commands.py
+  language: script
+  # The CI entry point's default `paths` input; override `files:` to check more docs.
+  files: ^CONTRIBUTING\.md$
+
+- id: repo-docs
+  name: repo-docs (required contribution docs)
+  description: Refuse a repo missing its required contribution docs. Same script as reusable-repo-docs.yml.
+  entry: scripts/check-repo-docs.py
+  language: script
+  pass_filenames: false
+  always_run: true

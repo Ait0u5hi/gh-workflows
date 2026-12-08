@@ -315,3 +315,20 @@ documents the `workflow-templates/` layout (in the org's `.github` repo) to
 surface these as workflow templates. Reference:
 [GitHub Actions quickstart](https://docs.github.com/en/actions/get-started/quickstart),
 [using workflow templates](https://docs.github.com/en/actions/how-tos/write-workflows/use-workflow-templates).
+
+## Checks catalog
+
+[`checks.yaml`](checks.yaml) lists every check this library provides: what it
+refuses, the finding that motivated it, its entry points and whether it blocks
+by default. [`docs/checks.md`](docs/checks.md) is generated from it
+(`python3 scripts/checks_catalog.py render`; `... check` fails when they drift)
+and states the two rules new checks follow: one implementation reached through
+three entry points (CI, pre-commit, agent gates), and report-only first, flipped
+to enforce per repo once it has zero false positives there.
+
+The script-backed checks are also pre-commit hooks
+([`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml): `windows-footguns`,
+`content-scan`, `doc-commands`, `repo-docs`), running the same scripts as the
+reusables. `python3 scripts/checks_matrix.py <repo> [<repo> ...]` reports which
+catalog checks each local checkout runs, via CI or pre-commit, at which ref and
+in which mode.

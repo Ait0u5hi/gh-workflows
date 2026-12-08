@@ -1,0 +1,361 @@
+# The checks catalog: one entry per check this library provides.
+#
+# docs/checks.md is GENERATED from this file. Edit here, then run
+#   python3 scripts/checks_catalog.py render
+# and commit both. `python3 scripts/checks_catalog.py check` (also run by the
+# unit tests) fails when the doc is stale, when a reusable workflow maps to no
+# check, or when .pre-commit-hooks.yaml disagrees with this file.
+#
+# Per check:
+#   id            kebab-case, unique; the pre-commit hook id when there is one
+#   refuses       one line: what the check fails on
+#   red_case      the finding that showed the check is needed (a public,
+#                 citable reference), or none-yet
+#   mode          report | enforce: what a caller using the defaults gets
+#   enforce_input optional: the boolean input that flips the mode per repo
+#   entry_points
+#     ci            reusable workflows / composite actions that run it. A
+#                   mapping form {uses, enabled_by, enabled_default} marks an
+#                   entry point where the check only runs when that input is on
+#     pre_commit_id the hook id in .pre-commit-hooks.yaml, or null
+#     script        the one implementation under scripts/, or null when the
+#                   check lives inline in a workflow or wraps a third-party tool
+#   note          optional caveat, rendered into the doc
+version: 1
+
+intro: >-
+  Every check this library provides, what it refuses, how it is reached, and
+  whether it blocks by default. `scripts/checks_matrix.py` reports which of
+  these a given repo actually runs, through which entry point, at which ref and
+  in which mode. A call that its own `if:` switches off is left out, and one that
+  an `if:` may skip or that cannot fail the job is not shown as enforced.
+
+rules:
+  - title: One implementation, three entry points
+    text: >-
+      A check is implemented once: a script under `scripts/`, or, when it wraps
+      a third-party tool or lives inline, one reusable workflow. That one
+      implementation is reached three ways. (1) CI: a reusable workflow or
+      composite action, the backstop at PR time. (2) Local: a pre-commit hook in
+      `.pre-commit-hooks.yaml`, which runs before the commit, costs no Actions
+      minutes and also reaches repos that have no remote. (3) Agent gates:
+      automation and coding-assistant hooks call the same script from a pinned
+      tag, never from a live working tree. A new entry point wraps the existing
+      script; it never re-implements the check, and the unit tests fail if a
+      hook's entry does not invoke the script the catalog names.
+  - title: Report-only first, then flip per repo
+    text: >-
+      Callers pin a moving major tag (`@v2`), so a change to a reusable reaches
+      every caller at once. A new blocking check therefore ships report-only
+      first: its entry points take an `enforce` input that defaults to false,
+      and a finding is printed without failing the job. It flips to enforce one
+      repo at a time, by setting that input in the repo's caller stub, once the
+      check has produced zero false positives in that repo. The catalog's
+      `mode` records what a caller on the defaults gets; `checks_matrix.py`
+      shows each repo's effective mode.
+
+modes:
+  report: a finding is printed or uploaded (for example to the Security tab), but the job does not fail
+  enforce: a finding fails the job, or the commit when run from pre-commit
+
+usage: |
+  ### Pre-commit
+
+  Add this library to a repo's `.pre-commit-config.yaml`:
+
+  ```yaml
+  repos:
+    - repo: https://github.com/Ait0u5hi/gh-workflows
+      rev: <commit SHA or tag that contains .pre-commit-hooks.yaml>
+      hooks:
+        - id: windows-footguns
+        - id: content-scan
+        - id: doc-commands
+        - id: repo-docs
+  ```
+
+  The hooks run the same scripts the CI entry points run, with the same
+  defaults: `content-scan` reads `.github/content-scan-patterns.txt` (set
+  `PATTERNS_FILE` to use another file) and needs `rg` on `PATH`; `doc-commands`
+  checks `CONTRIBUTING.md` unless the hook's `files:` is overridden. pre-commit
+  caches a `rev` by name, so a moved tag is not re-fetched; pin a commit SHA, or
+  run `pre-commit clean` after the tag moves.
+
+  ### Coverage matrix
+
+  ```bash
+  python3 scripts/checks_matrix.py path/to/repo-a path/to/repo-b
+  python3 scripts/checks_matrix.py --json path/to/repo-a
+  ```
+
+  For each repo it lists the catalog checks run through CI (`uses:` of this
+  library's reusables and actions, with their `with:` inputs applied) and
+  through pre-commit (`.pre-commit-config.yaml` entries that reference this
+  library, with their `rev`), the mode of each, and whether a pre-commit hook
+  is installed in the checkout.
+
+  ### Keeping the catalog honest
+
+  ```bash
+  python3 scripts/checks_catalog.py check
+  ```
+
+  fails when `docs/checks.md` is stale, when a `reusable-*.yml` maps to no
+  check, or when `.pre-commit-hooks.yaml` and this catalog disagree.
+
+checks:
+  - id: windows-footguns
+    title: Cross-platform footguns
+    refuses: >-
+      Python that breaks on Windows (bare os.killpg / os.fork / signal.SIGKILL,
+      os.kill(pid, 0), open() without encoding=, ...)
+    red_case: "upstream: bpo-14484 (os.kill(pid, 0) is not a no-op on Windows)"
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-crossplatform-lint.yml
+        - actions/windows-footguns
+      pre_commit_id: windows-footguns
+      script: scripts/check-windows-footguns.py
+    note: "Suppress a genuinely platform-gated line with `# windows-footgun: ok`."
+
+  - id: content-scan
+    title: Forbidden content
+    refuses: Text matching the caller's forbidden-pattern list (private hostnames, internal jargon, journal-voice phrases)
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-content-scan.yml
+        - actions/content-scan
+      pre_commit_id: content-scan
+      script: scripts/content-scan.sh
+    note: The library ships no wordlist; patterns come from the caller's committed file, a secret, or both.
+
+  - id: contributor-check
+    title: Contributor attribution
+    refuses: A PR whose commit author emails have no mapping under contributors/emails/
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-contributor-check.yml
+      pre_commit_id: null
+      script: null
+
+  - id: doc-commands
+    title: Documented commands are runnable
+    refuses: >-
+      In a doc's fenced shell blocks, a `--state` value that gh rejects (gh search
+      issues/prs, gh issue list, gh pr list), or a gh or git command that does not
+      split into shell words
+    red_case: "upstream: NousResearch/hermes-agent CONTRIBUTING.md documented `gh search prs --state all`, which gh rejects"
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-doc-commands.yml
+      pre_commit_id: doc-commands
+      script: scripts/check-doc-commands.py
+
+  - id: repo-docs
+    title: Required contribution docs
+    refuses: >-
+      A repo missing CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE or the PR
+      template, or whose CONTRIBUTING does not link the shared standard
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-repo-docs.yml
+      pre_commit_id: repo-docs
+      script: scripts/check-repo-docs.py
+    note: Presence only, by design; content quality stays advisory.
+
+  - id: pr-title
+    title: Conventional-Commit PR title
+    refuses: A PR title that is not a Conventional Commit
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-pr-title.yml
+      pre_commit_id: null
+      script: null
+    note: The title is the landed subject only when the repo squash-merges; disable merge commits and rebase merges.
+
+  - id: gitleaks
+    title: Secret scan
+    refuses: >-
+      A secret in the commits of the pull request or push (the whole history on
+      a schedule, on dispatch, or with the local scanner)
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-security.yml
+      pre_commit_id: null
+      script: null
+    note: >-
+      Uses gitleaks' built-in rules; the scanned repo's own `.gitleaks.toml` is
+      ignored unless `use-repo-config: true`. A secret older than the pull
+      request is found only by a full-history run.
+
+  - id: osv
+    title: Dependency CVEs (OSV)
+    refuses: A dependency pinned at a version with a known OSV advisory
+    red_case: none-yet
+    mode: report
+    enforce_input: fail-on-vuln
+    entry_points:
+      ci:
+        - .github/workflows/reusable-osv.yml
+      pre_commit_id: null
+      script: null
+    note: "Results go to the Security tab; the job fails only with `fail-on-vuln: true`."
+
+  - id: codeql
+    title: CodeQL code scanning
+    refuses: Code patterns CodeQL reports as vulnerabilities
+    red_case: none-yet
+    mode: report
+    entry_points:
+      ci:
+        - .github/workflows/reusable-codeql.yml
+      pre_commit_id: null
+      script: null
+    note: >-
+      Results go to the Security tab. The job is skipped on every repo whose
+      visibility is private, so it reports nothing there.
+
+  - id: dependency-review
+    title: Dependency review
+    refuses: A PR that adds a dependency with a known vulnerability at or above fail-on-severity (default high)
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-dependency-review.yml
+      pre_commit_id: null
+      script: null
+
+  - id: spellcheck
+    title: Spellcheck
+    refuses: Misspellings codespell recognises in source and docs
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-spellcheck.yml
+      pre_commit_id: null
+      script: null
+
+  - id: link-check
+    title: Link check
+    refuses: A broken link in markdown
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-link-check.yml
+      pre_commit_id: null
+      script: null
+    note: Runs on a weekly schedule, off the PR path, because external links flap.
+
+  - id: ruff
+    title: Python lint (ruff)
+    refuses: Python that fails ruff lint
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - uses: .github/workflows/reusable-python-ci.yml
+          enabled_by: run-ruff
+          enabled_default: true
+        - .github/workflows/reusable-python-validation.yml
+      pre_commit_id: null
+      script: null
+
+  - id: python-tests
+    title: Python tests
+    refuses: A Python repo whose pytest suite fails
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-python-ci.yml
+        - .github/workflows/reusable-python-eval.yml
+      pre_commit_id: null
+      script: null
+    note: Skips cleanly until the repo has tests.
+
+  - id: meta-lint
+    title: Workflow lint
+    refuses: Workflows that fail actionlint, yamllint or zizmor
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - uses: .github/workflows/reusable-python-validation.yml
+          enabled_by: meta-lint
+          enabled_default: true
+      pre_commit_id: null
+      script: null
+
+  - id: plugin-manifest
+    title: Plugin manifest
+    refuses: A plugin.yaml missing its required keys, or Python sources that do not compile
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - uses: .github/workflows/reusable-python-validation.yml
+          enabled_by: plugin-validate
+          enabled_default: false
+      pre_commit_id: null
+      script: null
+
+  - id: node-ci
+    title: Node CI
+    refuses: A Node package whose install or build fails (and typecheck or tests, when the caller turns them on)
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-node-ci.yml
+      pre_commit_id: null
+      script: null
+
+  - id: go-ci
+    title: Go CI
+    refuses: A Go module that fails go build, go vet or go test (and golangci-lint, when the caller turns it on)
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-go-ci.yml
+      pre_commit_id: null
+      script: null
+
+  - id: deep-lint
+    title: Deep lint (super-linter)
+    refuses: Files that fail super-linter's ruff, YAML, Actions, bash or markdown linters
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-deep-lint.yml
+      pre_commit_id: null
+      script: null
+    note: Weekly and on dispatch only, never per PR.
+
+  - id: release-notes
+    title: Release notes
+    refuses: A release tag that is not a plain v-version, or whose notes cannot be generated from the caller's cliff.toml
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-release.yml
+      pre_commit_id: null
+      script: null
+    note: Release automation rather than a PR gate; catalogued so every reusable maps to an entry.
