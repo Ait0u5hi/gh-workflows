@@ -13,7 +13,7 @@ A check is implemented once: a script under `scripts/`, or, when it wraps a thir
 
 ### Report-only first, then flip per repo
 
-Callers pin a moving major tag (`@v1`), so a change to a reusable reaches every caller at once. A new blocking check therefore ships report-only first: its entry points take an `enforce` input that defaults to false, and a finding is printed without failing the job. It flips to enforce one repo at a time, by setting that input in the repo's caller stub, once the check has produced zero false positives in that repo. The catalog's `mode` records what a caller on the defaults gets; `checks_matrix.py` shows each repo's effective mode.
+Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every caller at once. A new blocking check therefore ships report-only first: its entry points take an `enforce` input that defaults to false, and a finding is printed without failing the job. It flips to enforce one repo at a time, by setting that input in the repo's caller stub, once the check has produced zero false positives in that repo. The catalog's `mode` records what a caller on the defaults gets; `checks_matrix.py` shows each repo's effective mode.
 
 ## Modes
 
@@ -30,20 +30,20 @@ Callers pin a moving major tag (`@v1`), so a change to a reusable reaches every 
 | `doc-commands` | A gh or git command in a doc's fenced block whose flag value the tool rejects | enforce | `reusable-doc-commands.yml` | `doc-commands` | `scripts/check-doc-commands.py` |
 | `repo-docs` | A repo missing CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE or the PR template, or whose CONTRIBUTING does not link the shared standard | enforce | `reusable-repo-docs.yml` | `repo-docs` | `scripts/check-repo-docs.py` |
 | `pr-title` | A PR title that is not a Conventional Commit | enforce | `reusable-pr-title.yml` | - | - |
-| `gitleaks` | A secret committed anywhere in git history | enforce | `reusable-security.yml` | - | - |
+| `gitleaks` | A secret in the commits of the pull request or push (the whole history on a schedule, on dispatch, or with the local scanner) | enforce | `reusable-security.yml` | - | - |
 | `osv` | A dependency pinned at a version with a known OSV advisory | report | `reusable-osv.yml` | - | - |
 | `codeql` | Code patterns CodeQL reports as vulnerabilities | report | `reusable-codeql.yml` | - | - |
-| `dependency-review` | A PR that adds a dependency with a known vulnerability at or above fail-on-severity, or a disallowed license | enforce | `reusable-dependency-review.yml` | - | - |
+| `dependency-review` | A PR that adds a dependency with a known vulnerability at or above fail-on-severity (default high) | enforce | `reusable-dependency-review.yml` | - | - |
 | `spellcheck` | Misspellings codespell recognises in source and docs | enforce | `reusable-spellcheck.yml` | - | - |
 | `link-check` | A broken link in markdown | enforce | `reusable-link-check.yml` | - | - |
 | `ruff` | Python that fails ruff lint | enforce | `reusable-python-ci.yml` (input `run-ruff`, default on), `reusable-python-validation.yml` | - | - |
 | `python-tests` | A Python repo whose pytest suite fails | enforce | `reusable-python-ci.yml`, `reusable-python-eval.yml` | - | - |
 | `meta-lint` | Workflows that fail actionlint, yamllint or zizmor | enforce | `reusable-python-validation.yml` (input `meta-lint`, default on) | - | - |
 | `plugin-manifest` | A plugin.yaml missing its required keys, or Python sources that do not compile | enforce | `reusable-python-validation.yml` (input `plugin-validate`, default off) | - | - |
-| `node-ci` | A Node package whose npm ci, build, typecheck or test command fails | enforce | `reusable-node-ci.yml` | - | - |
-| `go-ci` | A Go module that fails go build, go vet or go test (and golangci-lint when enabled) | enforce | `reusable-go-ci.yml` | - | - |
+| `node-ci` | A Node package whose install or build fails (and typecheck or tests, when the caller turns them on) | enforce | `reusable-node-ci.yml` | - | - |
+| `go-ci` | A Go module that fails go build, go vet or go test (and golangci-lint, when the caller turns it on) | enforce | `reusable-go-ci.yml` | - | - |
 | `deep-lint` | Files that fail super-linter's ruff, YAML, Actions, bash or markdown linters | enforce | `reusable-deep-lint.yml` | - | - |
-| `release-notes` | A release tag whose notes and CHANGELOG cannot be generated from the caller's cliff.toml | enforce | `reusable-release.yml` | - | - |
+| `release-notes` | A release tag that is not a plain v-version, or whose notes cannot be generated from the caller's cliff.toml | enforce | `reusable-release.yml` | - | - |
 
 ## Details
 
@@ -107,12 +107,13 @@ Callers pin a moving major tag (`@v1`), so a change to a reusable reaches every 
 
 ### `gitleaks`: Secret scan
 
-- Refuses: A secret committed anywhere in git history
+- Refuses: A secret in the commits of the pull request or push (the whole history on a schedule, on dispatch, or with the local scanner)
 - Red case: none-yet
 - Mode: enforce
 - CI: `reusable-security.yml`
 - Pre-commit: -
 - Script: -
+- Note: Uses gitleaks' built-in rules; the scanned repo's own `.gitleaks.toml` is ignored unless `use-repo-config: true`. A secret older than the pull request is found only by a full-history run.
 
 ### `osv`: Dependency CVEs (OSV)
 
@@ -136,7 +137,7 @@ Callers pin a moving major tag (`@v1`), so a change to a reusable reaches every 
 
 ### `dependency-review`: Dependency review
 
-- Refuses: A PR that adds a dependency with a known vulnerability at or above fail-on-severity, or a disallowed license
+- Refuses: A PR that adds a dependency with a known vulnerability at or above fail-on-severity (default high)
 - Red case: none-yet
 - Mode: enforce
 - CI: `reusable-dependency-review.yml`
@@ -201,7 +202,7 @@ Callers pin a moving major tag (`@v1`), so a change to a reusable reaches every 
 
 ### `node-ci`: Node CI
 
-- Refuses: A Node package whose npm ci, build, typecheck or test command fails
+- Refuses: A Node package whose install or build fails (and typecheck or tests, when the caller turns them on)
 - Red case: none-yet
 - Mode: enforce
 - CI: `reusable-node-ci.yml`
@@ -210,7 +211,7 @@ Callers pin a moving major tag (`@v1`), so a change to a reusable reaches every 
 
 ### `go-ci`: Go CI
 
-- Refuses: A Go module that fails go build, go vet or go test (and golangci-lint when enabled)
+- Refuses: A Go module that fails go build, go vet or go test (and golangci-lint, when the caller turns it on)
 - Red case: none-yet
 - Mode: enforce
 - CI: `reusable-go-ci.yml`
@@ -229,7 +230,7 @@ Callers pin a moving major tag (`@v1`), so a change to a reusable reaches every 
 
 ### `release-notes`: Release notes
 
-- Refuses: A release tag whose notes and CHANGELOG cannot be generated from the caller's cliff.toml
+- Refuses: A release tag that is not a plain v-version, or whose notes cannot be generated from the caller's cliff.toml
 - Red case: none-yet
 - Mode: enforce
 - CI: `reusable-release.yml`

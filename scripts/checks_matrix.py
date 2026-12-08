@@ -14,7 +14,7 @@ For every repo path given, reports each catalog check the repo runs:
 
 plus whether a pre-commit hook is installed in the checkout, and anything it
 could not attribute (a hook id the catalog does not know, a hook repo with no
-rev, a workflow that does not parse). Local `./` refs count only in the library
+rev, a workflow that does not parse). Local `./` and `$/` refs count only in the library
 itself, which dogfoods its own reusables that way; there, workflows triggered
 only by workflow_call are skipped, since they run only when a caller (already
 counted) calls them.
@@ -104,7 +104,7 @@ def _mode(check: dict, inputs: dict) -> str:
 def resolve_uses(uses: str, library: str, is_library: bool):
     """(entry key, ref) when `uses` points at this library, else None."""
     uses = uses.strip()
-    if uses.startswith("./"):
+    if uses.startswith(("./", "$/")):  # both mean "this repository"
         return (_entry_key(uses[2:]), "local") if is_library else None
     m = REMOTE_USES.match(uses)
     if not m or m.group("repo") != library:

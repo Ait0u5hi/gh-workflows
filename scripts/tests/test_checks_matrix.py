@@ -153,11 +153,26 @@ class Matrix(unittest.TestCase):
         ran = {r["check"] for r in rep["runs"] if r["via"] == "ci"}
         self.assertLessEqual({"contributor-check", "windows-footguns", "repo-docs", "pr-title",
                               "doc-commands"}, ran)
-        # The library's reusables run only when called; the `actions/...@v1` steps inside
+        # The library's reusables run only when called; the `$/actions/...` steps inside
         # them are not runs of this repo, so they must not be counted a second time.
         self.assertEqual({(r["ref"], r["file"]) for r in rep["runs"] if r["check"] == "windows-footguns"},
                          {("local", ".github/workflows/pr-governance.yml")})
         self.assertEqual(runs_for(rep, "content-scan"), [])
+
+    def test_self_repository_refs_count_only_in_the_library(self):
+        # `$/` means "the repository this workflow file lives in", like `./`.
+        wf = "on: push\njobs:\n  j:\n    runs-on: x\n    steps:\n      - uses: $/actions/content-scan\n"
+        for is_library in (True, False):
+            with self.subTest(is_library=is_library):
+                root = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+                (root / ".github" / "workflows").mkdir(parents=True)
+                (root / ".github" / "workflows" / "ci.yml").write_text(wf, encoding="utf-8")
+                if is_library:
+                    for marker in ("checks.yaml", ".pre-commit-hooks.yaml"):
+                        (root / marker).write_text("", encoding="utf-8")
+                runs = runs_for(self.report(root)["repos"][0], "content-scan")
+                self.assertEqual([r["ref"] for r in runs], ["local"] if is_library else [])
 
     def test_text_output_names_the_checks(self):
         r = run(str(self.repo))

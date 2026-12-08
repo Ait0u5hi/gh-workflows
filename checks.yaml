@@ -44,7 +44,7 @@ rules:
       hook's entry does not invoke the script the catalog names.
   - title: Report-only first, then flip per repo
     text: >-
-      Callers pin a moving major tag (`@v1`), so a change to a reusable reaches
+      Callers pin a moving major tag (`@v2`), so a change to a reusable reaches
       every caller at once. A new blocking check therefore ships report-only
       first: its entry points take an `enforce` input that defaults to false,
       and a finding is printed without failing the job. It flips to enforce one
@@ -181,7 +181,9 @@ checks:
 
   - id: gitleaks
     title: Secret scan
-    refuses: A secret committed anywhere in git history
+    refuses: >-
+      A secret in the commits of the pull request or push (the whole history on
+      a schedule, on dispatch, or with the local scanner)
     red_case: none-yet
     mode: enforce
     entry_points:
@@ -189,6 +191,10 @@ checks:
         - .github/workflows/reusable-security.yml
       pre_commit_id: null
       script: null
+    note: >-
+      Uses gitleaks' built-in rules; the scanned repo's own `.gitleaks.toml` is
+      ignored unless `use-repo-config: true`. A secret older than the pull
+      request is found only by a full-history run.
 
   - id: osv
     title: Dependency CVEs (OSV)
@@ -219,7 +225,7 @@ checks:
 
   - id: dependency-review
     title: Dependency review
-    refuses: A PR that adds a dependency with a known vulnerability at or above fail-on-severity, or a disallowed license
+    refuses: A PR that adds a dependency with a known vulnerability at or above fail-on-severity (default high)
     red_case: none-yet
     mode: enforce
     entry_points:
@@ -306,7 +312,7 @@ checks:
 
   - id: node-ci
     title: Node CI
-    refuses: A Node package whose npm ci, build, typecheck or test command fails
+    refuses: A Node package whose install or build fails (and typecheck or tests, when the caller turns them on)
     red_case: none-yet
     mode: enforce
     entry_points:
@@ -317,7 +323,7 @@ checks:
 
   - id: go-ci
     title: Go CI
-    refuses: A Go module that fails go build, go vet or go test (and golangci-lint when enabled)
+    refuses: A Go module that fails go build, go vet or go test (and golangci-lint, when the caller turns it on)
     red_case: none-yet
     mode: enforce
     entry_points:
@@ -340,7 +346,7 @@ checks:
 
   - id: release-notes
     title: Release notes
-    refuses: A release tag whose notes and CHANGELOG cannot be generated from the caller's cliff.toml
+    refuses: A release tag that is not a plain v-version, or whose notes cannot be generated from the caller's cliff.toml
     red_case: none-yet
     mode: enforce
     entry_points:

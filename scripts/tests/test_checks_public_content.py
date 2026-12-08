@@ -20,7 +20,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Every file the checks library adds, plus the README it appends to.
+# Every file the checks library adds, plus the README section it appends.
 SCANNED = [
     "checks.yaml",
     "docs/checks.md",
@@ -31,8 +31,14 @@ SCANNED = [
     "scripts/tests/test_checks_hooks.py",
     "scripts/tests/test_checks_matrix.py",
     "scripts/tests/test_checks_public_content.py",
-    "README.md",
 ]
+README_HEADING = "## Checks catalog"
+
+
+def readme_section(text):
+    """The README's catalog section only: the rest of the README is older text with its own review."""
+    _before, heading, rest = text.partition("\n" + README_HEADING + "\n")
+    return heading + rest.split("\n## ", 1)[0]
 
 OCTET = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
 FORBIDDEN = {
@@ -67,6 +73,7 @@ class PublicContent(unittest.TestCase):
     def test_scanned_files_exist(self):
         missing = [p for p in SCANNED if not (REPO / p).is_file()]
         self.assertEqual(missing, [])
+        self.assertIn("checks.yaml", readme_section((REPO / "README.md").read_text(encoding="utf-8")))
 
     def test_no_forbidden_content(self):
         hits = []
@@ -74,6 +81,8 @@ class PublicContent(unittest.TestCase):
             path = REPO / rel
             if path.is_file():
                 hits += [f"{rel}:{n}: {name}" for n, name in findings(path.read_text(encoding="utf-8"))]
+        section = readme_section((REPO / "README.md").read_text(encoding="utf-8"))
+        hits += [f"README.md {README_HEADING}, line {n}: {name}" for n, name in findings(section)]
         self.assertEqual(hits, [])
 
 
