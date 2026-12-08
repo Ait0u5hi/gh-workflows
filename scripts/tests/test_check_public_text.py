@@ -9,11 +9,11 @@ import importlib.util
 import io
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "check-public-text.py"
@@ -420,6 +420,48 @@ class TestPrivateData(unittest.TestCase):
         git(self.r.root, "add", "-A")
         self.assertEqual(self.run_main()[0], 1)
 
+    def test_no_other_rule_prints_a_private_name(self):
+        text = f"/ho{'me'}/zanzibox/notes and zan\u200bzibox\n"
+        self.r.commit({"docs/a.md": text}, "Add")
+        msg = self.names.with_suffix(".msg")
+        self.addCleanup(msg.unlink)
+        msg.write_text(text, encoding="utf-8")
+        for args in ((), ("--new", "HEAD"), ("--text", str(msg))):
+            rc, out = self.run_main(*args)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("[home-path]", out)
+            self.assertNotIn("zanzibox", out.lower())
+
+    def test_a_zero_width_character_does_not_hide_a_name(self):
+        self.r.commit({"docs/a.md": "zan\u200bzibox\n"}, "Add")
+        self.assertEqual(self.run_main()[0], 1)
+
+    def test_an_error_prints_no_private_name(self):
+        rc, out = self.run_main("--new", "fix-zanzibox")
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("zanzibox", out)
+        self.r.commit({"docs/zanzibox.md": "x\n"}, "Add")
+        with mock.patch.object(cpt.pathlib.Path, "read_bytes", side_effect=PermissionError(13, "Permission denied", "zanzibox")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cpt.main([str(self.r.root)]), 2)
+        self.assertIn("Permission denied", err.getvalue())
+        self.assertNotIn("zanzibox", err.getvalue())
+
+    def test_a_list_with_a_byte_order_mark_or_in_another_encoding(self):
+        self.r.commit({"docs/a.md": "zanzibox\n"}, "Add")
+        self.names.write_bytes(b"\xef\xbb\xbfzanzibox\n")
+        self.assertEqual(self.run_main()[0], 1)
+        self.names.write_bytes(b"caf\xe9\n")
+        self.assertEqual(self.run_main()[0], 2)
+
+    def test_one_very_long_line_takes_seconds_not_minutes(self):
+        # Timed in a child by its own processor time, so a busy machine does not fail it.
+        code = ("import resource, runpy, sys; m = runpy.run_path(sys.argv[1]); [m['phrase_line'](p * 100000) "
+                "for p in ('[', '<a', '[a](', '[a][')]; print(resource.getrusage(resource.RUSAGE_SELF).ru_utime)")
+        p = subprocess.run([sys.executable, "-c", code, str(SCRIPT)], capture_output=True, encoding="utf-8", timeout=600)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertLess(float(p.stdout), 20)
+
     def test_modes_do_not_mix(self):
         self.assertEqual(self.run_main("--staged", "--new", "HEAD")[0], 2)
         self.assertEqual(self.run_main("--new")[0], 2)
@@ -434,7 +476,16 @@ class TestNew(unittest.TestCase):
         self.r = Repo({**CLEAN, "docs/old.md": f"intro\nBy {OWNER}.\nmore\n" + "filler line\n" * 20})
         self.addCleanup(self.r.close)
         self.addCleanup(setattr, cpt, "NAMES_RE", None)
-        cpt.NAMES_RE = re.compile("(?i)zanzibox")
+        self.names("zanzibox")
+
+    def names(self, *names):
+        with mock.patch.dict(os.environ, {"PRIVATE_NAMES": "\n".join(names)}):
+            cpt.load_names(self.r.root)
+
+    def publish(self, files):
+        """Commit the files as what the target already has."""
+        self.r.commit(files, "Published")
+        git(self.r.root, "update-ref", "refs/remotes/origin/main", "HEAD")
 
     def new(self, *revs):
         return cpt.check_new(self.r.root, revs or ["origin/main..HEAD"])
@@ -487,13 +538,63 @@ class TestNew(unittest.TestCase):
         self.assertIn("[phrase]", f[0])
         self.assertNotIn("zanzibox", f[0].lower())
 
-    def merge(self, resolved):
+    def test_a_path_that_changes_to_another_private_name_is_new(self):
+        self.names("zanzibox", "bluebarn")
+        self.publish({"zanzibox/a.md": "text\n" * 9})
+        git(self.r.root, "mv", "zanzibox", "bluebarn")
+        git(self.r.root, "commit", "-q", "-m", "Move")
+        self.assertEqual([f.split(" (")[1] for f in self.new()], ["a file path): [name] a private name"])
+
+    def test_a_private_name_that_starts_with_or_overlaps_another(self):
+        for names, old, new in ((("alpha", "alpha-two"), "alpha", "alpha-two"), (("alpha", "alpha-two"), "alpha-two", "alpha"),
+                                (("red-wagon", "wagon-blue"), "red-wagon", "red-wagon-blue")):
+            with self.subTest(old=old, new=new):
+                self.names(*names)
+                self.publish({"docs/n.md": f"on {old}\n", "docs/case.md": f"{len(old)} {len(new)}\n"})
+                self.r.commit({"docs/n.md": f"on {new}\n"}, "Edit")
+                self.assertEqual(len(self.new()), 1)
+
+    def test_an_entity_for_a_line_break_does_not_shift_or_crash(self):
+        text = f"a&#10;b&#13;c\nBy {OWNER}."
+        self.assertIn("x:2:", cpt.text_findings(text, lambda n: f"x:{n}")[0])
+        self.publish({"docs/e.md": text})
+        self.r.commit({"docs/e.md": "new\n" + text}, "Edit")
+        self.assertEqual(self.new(), [])
+
+    def test_the_old_side_may_have_another_mode(self):
+        path = self.r.root / "docs" / "old.md"
+        path.chmod(0o755)
+        git(self.r.root, "update-index", "--chmod=+x", "docs/old.md")
+        git(self.r.root, "commit", "-q", "-m", "Mode")
+        self.assertEqual(self.new(), [])
+        self.r.commit({"docs/old.md": f"By {OWNER}.\n"}, "Edit")
+        self.assertEqual(self.new(), [])
+
+    def test_a_submodule_is_not_read(self):
+        git(self.r.root, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},sub")
+        git(self.r.root, "commit", "-q", "-m", "Submodule")
+        self.assertEqual(self.new(), [])
+        self.assertEqual(len(cpt.check(self.r.root, rev="HEAD")[0]), 1)  # docs/old.md, and no error
+
+    def test_a_replaced_commit_is_read_as_it_is_pushed(self):
+        self.r.commit({"docs/b.md": f"{OWNER}\n"}, "Add")
+        tree = git(self.r.root, "rev-parse", "HEAD~1^{tree}")
+        other = git(self.r.root, "commit-tree", tree, "-p", "HEAD~1", "-m", "Clean")
+        git(self.r.root, "replace", "HEAD", other)
+        self.assertEqual(len(self.new()), 1)
+
+    def test_a_copy_on_each_side_of_a_merge_does_not_excuse_a_second(self):
+        self.merge(f"{OWNER}\n{OWNER}\n", side=f"{OWNER}\n", main=f"{OWNER}\n# main\n")
+        merged = git(self.r.root, "rev-parse", "HEAD")
+        self.assertEqual(len([f for f in self.new() if f"commit {merged[:12]} README.md" in f]), 1)
+
+    def merge(self, resolved, side="# side\n", main="# main\n"):
         """main and side both edit README.md; the merge commit resolves it to `resolved`."""
         base = git(self.r.root, "rev-parse", "--abbrev-ref", "HEAD")
         git(self.r.root, "checkout", "-q", "-b", "side")
-        self.r.commit({"README.md": "# side\n"}, "Side")
+        self.r.commit({"README.md": side}, "Side")
         git(self.r.root, "checkout", "-q", base)
-        self.r.commit({"README.md": "# main\n"}, "Main")
+        self.r.commit({"README.md": main}, "Main")
         subprocess.run(["git", "-C", str(self.r.root), "merge", "-q", "side"], capture_output=True)
         self.r.commit({"README.md": resolved}, "Merge side")
         self.assertEqual(len(git(self.r.root, "log", "-1", "--format=%P").split()), 2)

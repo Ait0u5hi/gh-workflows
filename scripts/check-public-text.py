@@ -25,7 +25,8 @@ for insiders. It refuses (exit 1), naming file:line and the rule:
   session-id  an id or link of an agent session or chat (session_..., cse_..., cmsg_..., chan_...,
               claude.ai/code/ and claude.ai/chat/ links);
   name        a name from the maintainer's private list (see "Private names"), in text or in a file
-              path. The name itself is never printed: build logs of a public repository are public;
+              path. The name itself is never printed, and neither is what another rule finds on a line
+              that holds one: build logs of a public repository are public;
   file        a tracked file outside the repository's own file list (see "File list").
 
 What is checked:
@@ -43,6 +44,8 @@ What is checked:
                    push to a repository with older findings: they do not block, new ones do. Findings
                    are counted per file and text, following renames, so a finding that only moves
                    within its file is not new, and a second copy of it is.
+
+Not read: author and committer lines, and the messages of annotated tags.
 
 Private names. The names to keep out (machines, private repositories, people) cannot be listed in
 a public repository, since the list would publish them. They come from outside it: the environment
@@ -112,8 +115,9 @@ NAMES_RE = None  # set by load_names()
 URL_RE = re.compile(r"https?://\S+")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
-LINK_RE = re.compile(r"\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])")
-TAG_RE = re.compile(r"</?[A-Za-z][^>]*>")
+# Bounded, and no bracket inside a bracket: one very long line must not take minutes.
+LINK_RE = re.compile(r"\[([^\[\]]{0,1000})\](?:\([^)]{0,1000}\)|\[[^\[\]]{0,1000}\])")
+TAG_RE = re.compile(r"</?[A-Za-z][^<>]*>")
 # A comment or quote marker at the start of a line: #, //, --, ;, a block-comment *, > (nested).
 PREFIX_RE = re.compile(r"^\s*(?:#+|//+|--|;+|\*+(?!\*)|>(?:\s*>)*)[ \t]?")
 
@@ -137,11 +141,20 @@ def load_names(root):
             text = pathlib.Path(value).expanduser().read_text(encoding="utf-8")
         except OSError as e:
             raise RuntimeError(f"cannot read the private-name list: {e.strerror}") from None
-    names = [n for n in (ln.split("#", 1)[0].strip() for ln in text.splitlines()) if n]
+        except UnicodeDecodeError:
+            raise RuntimeError("the private-name list is not UTF-8") from None
+    names = [n for n in (ln.split("#", 1)[0].strip() for ln in text.lstrip("\ufeff").splitlines()) if n]
     if not names:
         raise RuntimeError("the private-name list is empty")
-    NAMES_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, names)) + r")(?![A-Za-z0-9])")
+    # Longest first, in a lookahead: a name that starts with another one, or overlaps the next one, counts.
+    alternatives = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+    NAMES_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?=(" + alternatives + r")(?![A-Za-z0-9]))")
     return f" ({len(names)} private names)"
+
+
+def names_in(text):
+    """The private names in a text, in lower case."""
+    return [m.group(1).lower() for m in NAMES_RE.finditer(ZERO_WIDTH_RE.sub("", text))] if NAMES_RE else []
 
 
 def phrase_line(line):
@@ -149,7 +162,7 @@ def phrase_line(line):
     syntax removed, and a leading comment or quote marker dropped, so that a phrase wrapped over
     two comment lines reads as one."""
     line = TAG_RE.sub("", line)
-    line = ZERO_WIDTH_RE.sub("", html.unescape(line))
+    line = re.sub(r"[\r\n]", " ", ZERO_WIDTH_RE.sub("", html.unescape(line)))  # &#10; must not add a line
     line = LINK_RE.sub(r"\1", line)
     return PREFIX_RE.sub("", line, count=1)
 
@@ -160,15 +173,18 @@ Finding = collections.namedtuple("Finding", "line rule shown key")
 def scan(text, code_aware=True, prose=True, names_only=False):
     """Every finding in one text. Phrases are matched over the whole text, so one split across lines is
     found; the rest is matched line by line. `key` identifies the matched text (never printed)."""
-    out, fenced, kept = [], False, []
+    out, fenced, kept, named = [], False, [], set()
 
-    def add(n, rule, matched, shown=None):
+    def add(n, rule, matched):
         matched = re.sub(r"\s+", " ", matched)
-        out.append(Finding(n, rule, shown or repr(matched), (rule, matched.lower())))
+        hidden = n in named or names_in(matched)
+        out.append(Finding(n, rule, "(not shown: a private name is there)" if hidden else repr(matched),
+                           (rule, matched.lower())))
 
     for n, line in enumerate(text.splitlines(), 1):
-        for m in NAMES_RE.finditer(ZERO_WIDTH_RE.sub("", line)) if NAMES_RE else ():
-            add(n, "name", m.group(0), "a private name (not shown)")
+        for name in names_in(line):
+            named.add(n)
+            out.append(Finding(n, "name", "a private name (not shown)", ("name", name)))
         if names_only:
             continue
         allowed = ALLOW_MARKER in line
@@ -220,10 +236,6 @@ def printable(rel):
     return rel if rel.isprintable() else ascii(rel)
 
 
-def path_has_name(rel):
-    return bool(NAMES_RE and NAMES_RE.search(ZERO_WIDTH_RE.sub("", rel)))
-
-
 def file_list(data):
     """The globs of a FILE_LIST's bytes; None (every file is allowed) when there is no such file."""
     if data is None:
@@ -238,10 +250,15 @@ def outside(globs, rel):
     return globs is not None and not any(fnmatch.fnmatchcase(rel, g) for g in globs)
 
 
+def git_env():
+    """A local `git replace` must not hide what a push sends."""
+    return {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
+
+
 def git_bytes(root, *args):
-    p = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
+    p = subprocess.run(["git", "-C", str(root), *args], capture_output=True, env=git_env())
     if p.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)}: {p.stderr.decode('utf-8', 'replace').strip()}")
+        raise RuntimeError(f"git {args[0]}: {p.stderr.decode('utf-8', 'replace').strip()}")
     return p.stdout
 
 
@@ -274,7 +291,7 @@ class Objects:
 
     def __init__(self, root):
         self.proc = subprocess.Popen(["git", "-C", str(root), "cat-file", "--batch"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=git_env())
 
     def __enter__(self):
         return self
@@ -352,7 +369,7 @@ def changes(root, *diff):
 def files_findings(files, globs):
     findings = []
     for rel, data in files:
-        if path_has_name(rel):
+        if names_in(rel):
             findings.append("(a file path): [name] a private name (not shown)")
             continue
         if outside(globs, rel):
@@ -395,7 +412,7 @@ def check(root, rev_range=None, rev=None):
         for sha, parents in commits(root, *(rev_range or ["origin/main..HEAD"])):
             findings += message_findings(sha, message(objects, sha))
             for rel, _olds, mode, blob in own_changes(root, sha, parents):
-                if path_has_name(rel):
+                if names_in(rel):
                     findings.append(f"commit {sha[:12]} (a file path): [name] a private name (not shown)")
                 elif mode != GITLINK:
                     findings += [f"commit {sha[:12]} {printable(rel)}:{f.line}: [{f.rule}] {f.shown}"
@@ -414,8 +431,8 @@ def check_new(root, revs):
             globs = file_list(objects.find(f"{sha}:{FILE_LIST}"))
             for rel, olds, mode, blob in own_changes(root, sha, parents):
                 where = f"commit {sha[:12]} {printable(rel)}"
-                if path_has_name(rel):
-                    if not any(path_has_name(old[0]) for old in olds):
+                if names_in(rel):
+                    if set(names_in(rel)) - {name for old in olds for name in names_in(old[0])}:
                         findings.append(f"commit {sha[:12]} (a file path): [name] a private name (not shown)")
                     where = f"commit {sha[:12]} (a file path that is not shown)"
                 elif outside(globs, rel) and rel not in [old[0] for old in olds]:
@@ -480,8 +497,10 @@ def main(argv=None):
             findings = check_new(a.root, a.new)
         else:
             findings, has_base = check(a.root, a.range, a.rev)
-    except (RuntimeError, OSError) as e:
-        print(f"check-public-text: {e}", file=sys.stderr)
+    except Exception as e:  # a check that did not finish is an error, never "clean"; the text may hold a path
+        why = str(e) if isinstance(e, RuntimeError) else getattr(e, "strerror", None) or type(e).__name__
+        print(f"check-public-text: {'failed (the message holds a private name)' if names_in(why) else why}",
+              file=sys.stderr)
         return 2
     for f in findings:
         print(f"FAIL {f}")
