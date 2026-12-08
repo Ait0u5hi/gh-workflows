@@ -633,7 +633,8 @@ def main(argv=None):
     p.add_argument("--gitleaks", metavar="FILE", help="use this program, do not download the pinned one")
     p.set_defaults(fn=cmd_ci)
     a = ap.parse_args(argv)
-    for s in (signal.SIGTERM, signal.SIGHUP):  # leave through the normal exit, which removes the temporary folder
+    # Leave through the normal exit, which removes the temporary folder.
+    for s in (signal.SIGTERM, signal.SIGHUP):  # windows-footgun: ok (Linux only, see fetch_gitleaks)
         if signal.getsignal(s) == signal.SIG_DFL:
             signal.signal(s, lambda *_: sys.exit(1))
     try:

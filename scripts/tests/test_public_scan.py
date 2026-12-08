@@ -206,8 +206,8 @@ class Scan(t.Case):
 class Leftovers(t.Case):
     def test_a_secret_in_a_folder_named_like_a_file_type(self):
         self.passes()
-        self.commit(self.work, {f"{d}/a.py": f"key {KEY}\n" for d in ("api.v2", "x.bin", "y.SVG", "a/z.pdf/b", "go.mod")}, "Add")
-        self.assertEqual(self.refused("api.v2/a.py:1: [secret]").count("[secret]"), 5)
+        self.commit(self.work, {f"{d}/a.py": f"key {KEY}\n" for d in ("api.v2", "x.bin", "y.SVG", "a/z.pdf/b", "go.mod", "go.sum", "go.work", "gradle.lockfile")}, "Add")
+        self.assertEqual(self.refused("api.v2/a.py:1: [secret]").count("[secret]"), 8)
 
     def test_no_temporary_folder_stays(self):
         self.env["TMPDIR"] = str(self.tmp / "temporary")
@@ -218,7 +218,9 @@ class Leftovers(t.Case):
         line = f"refs/heads/main {self.git(self.work, 'rev-parse', 'HEAD')} refs/heads/main {ZERO}\n"
         for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):  # windows-footgun: ok
             p = subprocess.Popen([sys.executable, str(version / "push-check.py"), "hook", "x", self.url()], cwd=self.work,
-                                 env=self.env, stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                 env=self.env, stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 # nohup and background shells hand down ignored signals
+                                 preexec_fn=lambda s=s: signal.signal(s, signal.SIG_DFL))
             p.stdin.write(line)
             p.stdin.close()
             for _ in range(600):

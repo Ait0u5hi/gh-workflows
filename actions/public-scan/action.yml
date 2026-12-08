@@ -2,8 +2,9 @@
 # of this repository, at the same commit as this action, over the checked-out
 # repository. Nothing of the checked-out repository is executed. Of its config
 # files only .github/public-text-files.txt is read, the public-text check's list
-# of allowed files: it can add findings, never hide one. The action downloads a
-# pinned, SHA-256-verified gitleaks (the pin is in the script).
+# of allowed files: it can add findings or, when it is empty, fail the run, but
+# never turn it green. The action downloads a pinned, SHA-256-verified gitleaks
+# (the pin is in the script).
 name: Public scan
 description: >-
   Look for private names and secrets in the commits of a pull request or push,
