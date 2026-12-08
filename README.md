@@ -332,3 +332,22 @@ The script-backed checks are also pre-commit hooks
 scripts as the reusables. (`public-text` has no reusable yet.) `python3 scripts/checks_matrix.py <repo> [<repo> ...]` reports which
 catalog checks each local checkout runs, via CI or pre-commit, at which ref and
 in which mode.
+
+## Push check
+
+A branch pushed to a public repository is public at once, before any workflow runs. `scripts/push-check.py`
+checks a push on the machine that makes it, in every clone of the user who installs it:
+
+```bash
+python3 scripts/push-check.py install --names <file with private names, or none> --email <your commit address>
+python3 scripts/push-check.py status <folder with your clones>
+```
+
+It asks GitHub about the target. Pushes to public repositories, and to private ones with the topic
+`public-bound`, are checked with `check-public-text.py` and a pinned gitleaks; only what the target does not have
+yet can block. Other private repositories and folders on the same machine are left alone.
+`python3 scripts/push-check.py --help` has the details: what is checked, how to let a false alarm through, and how
+a clone's own hooks keep running. It needs Linux, Python 3.9+, git 2.31+ and a signed-in `gh`.
+
+It stops accidents, not intent: `git push --no-verify` skips it, and so does anything that writes to GitHub
+without a push from this machine.

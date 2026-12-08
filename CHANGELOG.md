@@ -7,6 +7,13 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Added
+- `scripts/push-check.py`: checks a push to a public (or `public-bound`)
+  repository on the machine that makes it, in every clone of the user who
+  installs it. See README → Push check.
+- `scripts/check-public-text.py` (pre-commit hook `public-text`): refuses
+  private names, machine paths and insider phrases.
+- `checks.yaml`, the checks catalog, with the generated `docs/checks.md`,
+  `.pre-commit-hooks.yaml` and the coverage report `scripts/checks_matrix.py`.
 - `reusable-content-scan.yml` / `actions/content-scan`: `exclude` input —
   whitespace-separated ripgrep globs to leave out of the scan, each passed as
   one `--glob '!<glob>'` argument. Replaces the pre-v2 workaround of putting
