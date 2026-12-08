@@ -26,6 +26,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 |---|---|---|---|---|---|
 | `windows-footguns` | Python that breaks on Windows (bare os.killpg / os.fork / signal.SIGKILL, os.kill(pid, 0), open() without encoding=, ...) | enforce | `reusable-crossplatform-lint.yml`, `actions/windows-footguns` | `windows-footguns` | `scripts/check-windows-footguns.py` |
 | `content-scan` | Text matching the caller's forbidden-pattern list (private hostnames, internal jargon, journal-voice phrases) | enforce | `reusable-content-scan.yml`, `actions/content-scan` | `content-scan` | `scripts/content-scan.sh` |
+| `public-text` | Private names, home-folder paths, private addresses, ids of private systems and insider phrases, in files, commit messages or pull request text | enforce | - | `public-text` | `scripts/check-public-text.py` |
 | `contributor-check` | A PR whose commit author emails have no mapping under contributors/emails/ | enforce | `reusable-contributor-check.yml` | - | - |
 | `doc-commands` | In a doc's fenced shell blocks, a `--state` value that gh rejects (gh search issues/prs, gh issue list, gh pr list), or a gh or git command that does not split into shell words | enforce | `reusable-doc-commands.yml` | `doc-commands` | `scripts/check-doc-commands.py` |
 | `repo-docs` | A repo missing CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE or the PR template, or whose CONTRIBUTING does not link the shared standard | enforce | `reusable-repo-docs.yml` | `repo-docs` | `scripts/check-repo-docs.py` |
@@ -66,6 +67,16 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - Pre-commit: `content-scan`
 - Script: `scripts/content-scan.sh`
 - Note: The library ships no wordlist; patterns come from the caller's committed file, a secret, or both.
+
+### `public-text`: Text for outside readers
+
+- Refuses: Private names, home-folder paths, private addresses, ids of private systems and insider phrases, in files, commit messages or pull request text
+- Red case: none-yet
+- Mode: enforce
+- CI: -
+- Pre-commit: `public-text`
+- Script: `scripts/check-public-text.py`
+- Note: The private names come from outside the repo (`PRIVATE_NAMES`, or the file in git config `publictext.names`; `none` for a clone without a list); with neither the check refuses to run. A repo can list its allowed files in `.github/public-text-files.txt`. `--new` reports only what the given commits add.
 
 ### `contributor-check`: Contributor attribution
 
@@ -251,6 +262,7 @@ repos:
     hooks:
       - id: windows-footguns
       - id: content-scan
+      - id: public-text
       - id: doc-commands
       - id: repo-docs
 ```

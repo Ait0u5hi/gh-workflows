@@ -70,6 +70,7 @@ usage: |
       hooks:
         - id: windows-footguns
         - id: content-scan
+        - id: public-text
         - id: doc-commands
         - id: repo-docs
   ```
@@ -131,6 +132,23 @@ checks:
       pre_commit_id: content-scan
       script: scripts/content-scan.sh
     note: The library ships no wordlist; patterns come from the caller's committed file, a secret, or both.
+
+  - id: public-text
+    title: Text for outside readers
+    refuses: >-
+      Private names, home-folder paths, private addresses, ids of private systems
+      and insider phrases, in files, commit messages or pull request text
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci: []
+      pre_commit_id: public-text
+      script: scripts/check-public-text.py
+    note: >-
+      The private names come from outside the repo (`PRIVATE_NAMES`, or the file in
+      git config `publictext.names`; `none` for a clone without a list); with neither
+      the check refuses to run. A repo can list its allowed files in
+      `.github/public-text-files.txt`. `--new` reports only what the given commits add.
 
   - id: contributor-check
     title: Contributor attribution

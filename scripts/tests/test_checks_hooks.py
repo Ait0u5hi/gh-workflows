@@ -51,6 +51,11 @@ FIXTURES = {
          "notes.md": "ssh example-private-host\n"},
         "example-private-host",
     ),
+    "public-text": (
+        {"README.md": "Public text only.\n"},
+        {"README.md": "Runs on example-private-host.\n"},
+        "README.md:1: [name]",
+    ),
     "doc-commands": (
         {"CONTRIBUTING.md": "Search first:\n\n```bash\ngh pr list --state merged\n```\n"},
         # red case: a documented `gh search prs --state all`, which gh rejects
@@ -96,6 +101,7 @@ def run_hook(hook, files):
         if hook.get("pass_filenames", True):
             cmd += selected(hook, files)
         env = {k: v for k, v in os.environ.items() if k not in ("PATTERNS_FILE", "PATTERNS_SECRET")}
+        env["PRIVATE_NAMES"] = "example-private-host"  # public-text refuses to run without a list
         return subprocess.run(cmd, cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
