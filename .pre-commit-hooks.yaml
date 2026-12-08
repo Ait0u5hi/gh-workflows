@@ -29,6 +29,16 @@
   pass_filenames: false
   always_run: true
 
+- id: public-text
+  name: public-text (text for outside readers)
+  description: >-
+    Refuse private names, machine paths and insider phrases in the staged files. Needs a
+    private-name list, or `git config publictext.names none`.
+  entry: scripts/check-public-text.py --staged
+  language: script
+  pass_filenames: false
+  always_run: true
+
 - id: doc-commands
   name: doc-commands (documented commands are runnable)
   description: Refuse a gh --state value in a doc that gh rejects, or a gh/git command that does not split into shell words. Same script as reusable-doc-commands.yml.

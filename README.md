@@ -328,7 +328,7 @@ to enforce per repo once it has zero false positives there.
 
 The script-backed checks are also pre-commit hooks
 ([`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml): `windows-footguns`,
-`content-scan`, `doc-commands`, `repo-docs`), running the same scripts as the
-reusables. `python3 scripts/checks_matrix.py <repo> [<repo> ...]` reports which
+`content-scan`, `public-text`, `doc-commands`, `repo-docs`), running the same
+scripts as the reusables. (`public-text` has no reusable yet.) `python3 scripts/checks_matrix.py <repo> [<repo> ...]` reports which
 catalog checks each local checkout runs, via CI or pre-commit, at which ref and
 in which mode.
