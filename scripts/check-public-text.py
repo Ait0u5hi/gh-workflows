@@ -52,7 +52,7 @@ Private names. The names to keep out (machines, private repositories, people) ca
 a public repository, since the list would publish them. They come from outside it: the environment
 variable PRIVATE_NAMES (the list itself, for CI) or the file named by the git config key
 publictext.names. One name per line, "#" starts a comment, whole words, any letter case. A name of
-several words is found only as it is written in the list, on one line. The config
+several words is found only when it stands on one line; see "Spellings" for how it may be written. The config
 value "none" says this clone has no list, which is right for an outside contributor. With neither
 set the check refuses to run (exit 2), so a forgotten setup is never read as "clean".
 
@@ -126,7 +126,7 @@ IP_RE = re.compile(r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168
 SESSION_RE = re.compile(r"(?<![A-Za-z0-9])(?:session|cse|cmsg|chan)_[A-Za-z0-9]{16,}|claude\.ai/(?:code|chat)/[\w/-]+")
 LINE_RULES = (("home-path", HOME_RE), ("home-path", DASHED_RE), ("private-ip", IP_RE), ("session-id", SESSION_RE))
 NAMES_RE = None  # set by load_names()
-ESCAPE_RE = re.compile(r"(?<!\\)\\+(?:(?=/)|(?:u00|x)([0-9A-Fa-f]{2})|[nrt])|&#(?:x([0-9A-Fa-f]{1,6})|([0-9]{1,7}));")
+ESCAPE_RE = re.compile(r"(?<!\\)\\+(?:(?=/)|(?:u00|x)([0-9A-Fa-f]{2})|[nrt])|&#(?:[xX]([0-9A-Fa-f]{1,6})|([0-9]{1,7}));")
 URL_RE = re.compile(r"https?://\S+")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")

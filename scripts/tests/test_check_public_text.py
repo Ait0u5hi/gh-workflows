@@ -357,7 +357,7 @@ class TestPrivateData(unittest.TestCase):
         q = lambda t: urllib.parse.quote(t, safe="")  # noqa: E731
         return (path, path.replace("/", "\\/"), path.replace("/", "\\\\\\/"), path.replace("/", "\\u002f"), path.replace("/", "\\x2F"),
                 q(path), q(path).replace("%2F", "%2f"), q(q(path)), q(path).replace("%", "\\u0025"),
-                path.replace("/", "&#47;"), path.replace("/", "&#x2F;"), "projects/" + re.sub(r"[^A-Za-z0-9]", "-", path),
+                path.replace("/", "&#47;"), path.replace("/", "&#x2F;"), path.replace("/", "&#X2f;"), q(q(q(path))), "projects/" + re.sub(r"[^A-Za-z0-9]", "-", path),
                 '"' + re.sub(r"[^A-Za-z0-9]", "-", path) + '"', "a\\n" + path)
 
     def test_a_path_and_a_name_in_other_spellings(self):
@@ -379,9 +379,13 @@ class TestPrivateData(unittest.TestCase):
 
     def test_the_folder_of_one_name_counts_only_below_projects(self):
         dashed = "-ho" + "me-sam"
-        self.assertEqual([x.rule for x in cpt.scan(f"~/.claude/projects/{dashed}/x.jsonl")], ["home-path"])
+        for name in (dashed, "-Us" + "ers-sam"):
+            self.assertEqual([x.rule for x in cpt.scan(f"~/.claude/projects/{name}/x.jsonl")], ["home-path"])
         for text in (f"run {dashed}", f"a{dashed}-x", f"-{dashed}-x", "src%2Fhome%2Fpage.rs", "src\\/home\\/page.rs", "100%", "50%2"):
             self.assertEqual(cpt.scan(text), [], text)
+
+    def test_codes_that_are_no_character_or_end_a_line(self):
+        self.assertEqual(cpt.spelled("a&#9999999;b&#xFFFFFF;c&#0;d%0Ae%0Df")[-1], "a b c d e f")
 
     def test_a_long_line_of_escapes_takes_no_minutes(self):
         long = ("\\" * 300000, "%25" * 100000, "&#" * 100000, "-home" * 100000, "projects/-home-" + "-" * 300000,

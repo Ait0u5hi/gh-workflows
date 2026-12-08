@@ -77,7 +77,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - CI: -
 - Pre-commit: `public-text`
 - Script: `scripts/check-public-text.py`
-- Note: The private names come from outside the repo (`PRIVATE_NAMES`, or the file in git config `publictext.names`; `none` for a clone without a list); with neither the check refuses to run. A repo can list its allowed files in `.github/public-text-files.txt`. `--new` reports only what the given commits add.
+- Note: The private names come from outside the repo (`PRIVATE_NAMES`, or the file in git config `publictext.names`; `none` for a clone without a list); with neither the check refuses to run. A repo can list its allowed files in `.github/public-text-files.txt`. `--new` reports only what the given commits add. Paths and names are also found with JSON or numeric HTML escapes, percent-encoded, and with dashes (`-home-<name>-repo`). Not found: base64, the home folder of Windows, and `-home-<name>` alone outside `projects/`.
 
 ### `public-scan`: Private names and secrets in what a push made public
 
