@@ -447,6 +447,33 @@ class TestPrivateData(unittest.TestCase):
         self.assertIn("Permission denied", err.getvalue())
         self.assertNotIn("zanzibox", err.getvalue())
 
+    def test_gits_own_error_output_prints_no_private_name(self):
+        # Read from the real standard error of a child: git writes there itself when nobody catches it.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = pathlib.Path(tmp) / "zanzibox"
+            for make in (lambda: None, repo.mkdir, lambda: git(repo, "init", "-q")):
+                make()
+                for args in ((), ("--staged",), ("--new", "HEAD")):
+                    p = subprocess.run([sys.executable, str(SCRIPT), str(repo), *args], capture_output=True, encoding="utf-8",
+                                       env={**os.environ, "PRIVATE_NAMES": "zanzibox", "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"})
+                    self.assertEqual(p.returncode, 2, (args, p.stdout, p.stderr))
+                    self.assertNotIn("zanzibox", p.stdout + p.stderr)
+
+    def test_a_name_elsewhere_on_the_line_hides_the_match_too(self):
+        cpt.load_names(self.r.root)
+        f = cpt.text_findings(f"zanzibox is at 192.{'168'}.4.9", str)
+        self.assertEqual(len(f), 2, f)
+        self.assertNotIn("4.9", "".join(f))
+
+    def test_a_message_that_is_not_utf8(self):
+        self.names.write_text("caf\u00e9box\n", encoding="utf-8")
+        msg = self.names.with_suffix(".msg")
+        self.addCleanup(msg.unlink)
+        msg.write_bytes("on caf\u00e9box\n".encode("latin-1"))
+        self.assertEqual(self.run_main("--text", str(msg))[0], 1)
+        git(self.r.root, "-c", "i18n.commitEncoding=latin1", "commit", "-q", "--allow-empty", "-F", str(msg))
+        self.assertEqual(self.run_main("--new", "origin/main..HEAD")[0], 1)
+
     def test_a_list_with_a_byte_order_mark_or_in_another_encoding(self):
         self.r.commit({"docs/a.md": "zanzibox\n"}, "Add")
         self.names.write_bytes(b"\xef\xbb\xbfzanzibox\n")

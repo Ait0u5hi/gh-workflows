@@ -50,7 +50,8 @@ Not read: author and committer lines, and the messages of annotated tags.
 Private names. The names to keep out (machines, private repositories, people) cannot be listed in
 a public repository, since the list would publish them. They come from outside it: the environment
 variable PRIVATE_NAMES (the list itself, for CI) or the file named by the git config key
-publictext.names. One name per line, "#" starts a comment, whole words, any letter case. The config
+publictext.names. One name per line, "#" starts a comment, whole words, any letter case. A name of
+several words is found only as it is written in the list, on one line. The config
 value "none" says this clone has no list, which is right for an outside contributor. With neither
 set the check refuses to run (exit 2), so a forgotten setup is never read as "clean".
 
@@ -286,12 +287,20 @@ def decode(data):
         return data.decode("latin-1")
 
 
+def plain(data):
+    """The text of a message: read like a file, and never skipped as binary."""
+    text = decode(data)
+    return data.decode("utf-8", "replace") if text is None else text
+
+
 class Objects:
     """Reads git objects through one `git cat-file --batch` process."""
 
     def __init__(self, root):
+        git_bytes(root, "rev-parse", "--git-dir")  # an unusable repository: an error that main() can filter
         self.proc = subprocess.Popen(["git", "-C", str(root), "cat-file", "--batch"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=git_env())
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, env=git_env())
 
     def __enter__(self):
         return self
@@ -386,7 +395,7 @@ def commits(root, *revs):
 
 
 def message(objects, sha):
-    return objects.read(sha).partition(b"\n\n")[2].decode("utf-8", "replace")
+    return plain(objects.read(sha).partition(b"\n\n")[2])
 
 
 def own_changes(root, sha, parents):
@@ -489,7 +498,7 @@ def main(argv=None):
         names_note = load_names(a.root)
         if a.text is not None:
             data = sys.stdin.buffer.read() if a.text == "-" else pathlib.Path(a.text).read_bytes()
-            findings = text_findings(data.decode("utf-8", "replace"), lambda n: f"text line {n}", code_aware=False)
+            findings = text_findings(plain(data), lambda n: f"text line {n}", code_aware=False)
         elif a.staged:
             with Objects(a.root) as objects:
                 findings = files_findings(staged(a.root, objects), file_list(objects.find(f":{FILE_LIST}")))
