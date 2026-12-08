@@ -59,6 +59,8 @@ class ActionlintIgnoresStayNarrow(unittest.TestCase):
             ['specifying action "\\$/actions/content-scan" in invalid format because ref is missing'],
         ".github/workflows/reusable-crossplatform-lint.yml":
             ['specifying action "\\$/actions/windows-footguns" in invalid format because ref is missing'],
+        ".github/workflows/reusable-public-scan.yml":
+            ['specifying action "\\$/actions/public-scan" in invalid format because ref is missing'],
         ".github/workflows/reusable-repo-docs.yml":
             ['property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
         ".github/workflows/reusable-doc-commands.yml":

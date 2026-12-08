@@ -1,0 +1,48 @@
+# Composite action backing reusable-public-scan.yml: runs scripts/push-check.py
+# of this repository, at the same commit as this action, over the checked-out
+# repository. Nothing of the checked-out repository is executed. Of its config
+# files only .github/public-text-files.txt is read, the public-text check's list
+# of allowed files: it can add findings or, when it is empty, fail the run, but
+# never turn it green. The action downloads a pinned, SHA-256-verified gitleaks
+# (the pin is in the script).
+name: Public scan
+description: >-
+  Look for private names and secrets in the commits of a pull request or push,
+  and in the pull request's branch name, title and body.
+
+inputs:
+  private-names:
+    description: >-
+      One private name per line (`#` starts a comment), from a secret. Never
+      interpolated into a script and never printed. Required, except for a pull
+      request from a fork.
+    required: false
+    default: ""
+  strict:
+    description: >-
+      true | false. With true, every finding fails the run, also home paths, ids
+      of private systems and insider phrases.
+    required: false
+    default: "false"
+
+branding:
+  icon: eye-off
+  color: red
+
+runs:
+  using: composite
+  steps:
+    - name: Look for private names and secrets
+      shell: bash
+      env:
+        PRIVATE_NAMES: ${{ inputs.private-names }}
+        STRICT: ${{ inputs.strict }}
+      run: |
+        set -euo pipefail
+        case "$STRICT" in
+          true) strict=(--strict) ;;
+          false) strict=() ;;
+          *) echo "::error::strict must be true or false"; exit 1 ;;
+        esac
+        # -I: no module of the checked-out repository, which is the current folder, is imported.
+        python3 -I "${GITHUB_ACTION_PATH}/../../scripts/push-check.py" ci "${strict[@]}"

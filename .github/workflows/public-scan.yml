@@ -1,0 +1,25 @@
+# gh-workflows runs its own public scan (local ref). Same triggers as templates/public-scan.yml.
+name: Public Scan
+
+on:
+  pull_request:
+    # `edited`: the title and body are checked too.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A run reads only its own push, so a push must never replace the waiting run of
+# an earlier one: every event that is not a pull request has a group of its own.
+concurrency:
+  group: public-scan-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  public-scan:
+    uses: ./.github/workflows/reusable-public-scan.yml
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}

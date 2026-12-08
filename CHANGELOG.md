@@ -7,6 +7,10 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Added
+- `reusable-public-scan.yml` / `actions/public-scan` (template
+  `templates/public-scan.yml`): private names and secrets in the commits of a
+  pull request or push and in the pull request's text, with the checks of
+  `scripts/push-check.py`.
 - `scripts/push-check.py`: checks a push to a public (or `public-bound`)
   repository on the machine that makes it, in every clone of the user who
   installs it. See README → Push check.

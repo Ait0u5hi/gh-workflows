@@ -150,6 +150,25 @@ checks:
       the check refuses to run. A repo can list its allowed files in
       `.github/public-text-files.txt`. `--new` reports only what the given commits add.
 
+  - id: public-scan
+    title: Private names and secrets in what a push made public
+    refuses: >-
+      A private name or a secret in the commits of the pull request or push (the
+      whole history on dispatch), or in the pull request's branch name, title or body
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-public-scan.yml
+        - actions/public-scan
+      pre_commit_id: null
+      script: scripts/push-check.py
+    note: >-
+      The names come from a repository secret; a run without it fails, except for a
+      pull request from a fork. The other rules of `public-text` are printed and fail
+      the run only with `strict: true`. The same script, installed on a machine, checks
+      a push before it leaves (README, Push check).
+
   - id: contributor-check
     title: Contributor attribution
     refuses: A PR whose commit author emails have no mapping under contributors/emails/

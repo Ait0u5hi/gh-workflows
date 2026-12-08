@@ -16,6 +16,12 @@ of git hooks (`git config --global core.hooksPath`).
       turn it off; the folder stays.
   push-check.py hook REMOTE URL
       what git runs before a push, with the pushed refs on standard input.
+  push-check.py ci [--strict] [--gitleaks FILE]
+      what actions/public-scan runs on GitHub, for pushes that no hook saw: the same checks over the commits of
+      the pull request or push in GITHUB_EVENT_PATH (any other event: the whole history), the branch name and
+      the pull request's title and body. The private names come from the variable PRIVATE_NAMES. A private name
+      or a secret fails the run. Findings of the other text rules are printed and fail it only with --strict:
+      GitHub and automation write such text themselves. Commit addresses are not checked.
 
 Which pushes are checked. GitHub is asked about the target. Public repositories, and private ones with the
 topic `public-bound` (meant to be public later), are checked; other private ones are not. A folder on this
@@ -26,7 +32,8 @@ What is checked: only what the target does not have yet, so older problems never
   - private names in branch and tag names and in author, committer and tagger lines, and the message of each tag;
   - gitleaks with its built-in rules: files, commit messages and tag messages. It gets the new files as plain
     files, so no git setting or attribute hides one, and a repository's own .gitleaks.toml or .gitleaksignore is
-    not used. Files the rules skip by name (lock files, images) and binary files (with a NUL byte) are not read;
+    not used. Files the rules skip by name (lock files, images) and binary files (with a NUL byte) are not read,
+    and gitleaks can miss a secret beyond the first 100 KB of a text without blank lines;
   - when --email was given: that each commit's author and committer address and each tag's tagger address is one
     of those, so a personal or machine address is not published. GitHub's own committer address is always fine.
 A check that cannot run refuses the push.
@@ -41,7 +48,7 @@ Not passed on, and listed by `status`: the hook types in NOT_PASSED_ON below.
 A program that installs hooks looks at core.hooksPath too, and refuses or wants to write there. Give it the
 clone's own folder: `GIT_CONFIG_GLOBAL=/dev/null pre-commit install`, the same with `git lfs install --local`.
 
-Exit 0 = nothing to refuse, 1 = refused (hook) or not fully on (status), 2 = bad usage or a failed install.
+Exit 0 = nothing to refuse, 1 = refused (hook, ci) or not fully on (status), 2 = bad usage or a failed install.
 """
 from __future__ import annotations
 
@@ -54,7 +61,9 @@ import json
 import os
 import platform
 import re
+import secrets
 import shlex
+import signal
 import subprocess
 import sys
 import tarfile
@@ -75,6 +84,11 @@ GITLEAKS_SHA256 = {  # of gitleaks_<version>_linux_<arch>.tar.gz, from the relea
 PLANTED = "ghp_" + "x7Kq9ZbT2mVw4RnY8sLd1HfJ6cPa3GuE5oXi"  # made up; gitleaks must find it in every run
 # gitleaks takes a file with one of these anywhere in its name for an archive, and skips it.
 ARCHIVE_ENDING = re.compile(r"(?i)\.(?=7z|br|bz2|gz|lz|mz|rar|s2|sz|tar|xz|zip|zst|zz)")
+# The same for these at the end of a folder's name: the rules skip images, fonts, documents and programs.
+FILE_TYPE = re.compile(r"(?i)\.(?=(?:bmp|gif|jpe?g|png|svg|tiff?|eot|[ot]tf|woff2?|docx?|xlsx?|pdf|bin|socket|vsidx|v2"
+                       r"|w?suo|dll|pdb|exe|gltf|gem|js|map|toml|xml|json|lock|lockfile|refactorlog|mod|sum|work)$)")
+# The findings that fail a `ci` run without --strict.
+PRIVATE = re.compile(r": \[(?:(?:commit )?name|secret)\] .*\(not shown\)$")
 ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "amd64": "x64"}
 
 PASSED_ON = (
@@ -244,8 +258,8 @@ def text_problems(cpt, refs, tags, revs, emails=()):
     return out
 
 
-def secret_problems(program, cpt, tags, revs):
-    """Secrets in the new commits and tags that the old version of the same file did not have.
+def secret_problems(program, cpt, texts, revs):
+    """Secrets in the new commits and in other (name, text) pairs that the old version of a file did not have.
 
     gitleaks can read git history itself, but then sees what `git log -p` prints under the user's settings, which
     can be nothing. Here it reads a folder with the old and new version of each changed file."""
@@ -258,15 +272,16 @@ def secret_problems(program, cpt, tags, revs):
             if key not in numbers:
                 n = numbers[key] = len(numbers)
                 parts = [p if p not in ("", ".", "..", ".git") else "_" for p in path.split("/")]
-                target = folder.joinpath(str(n), *parts[:-1], ARCHIVE_ENDING.sub("_", parts[-1]))
+                target = folder.joinpath(str(n), *(FILE_TYPE.sub("_", p) for p in parts[:-1]),
+                                         ARCHIVE_ENDING.sub("_", parts[-1]))
                 target.parent.mkdir(parents=True)
                 # The space: a text that starts like a binary file would be skipped.
                 target.write_bytes(b" " + text.encode("utf-8", "replace"))
             return numbers[key]
 
         planted = put("planted", PLANTED + "\n")
-        for _tagger, message in tags:
-            versions.append(("a tag message", put("message", message), []))
+        for where, text in texts:
+            versions.append((where, put("message", text), []))
         with cpt.Objects(".") as objects:
             def put_blob(path, blob):
                 return put(path, cpt.decode(objects.read(blob)) or "", (path, blob))
@@ -356,10 +371,9 @@ def cmd_hook(a):
         tags = list(new_tags(refs, have))
         problems = text_problems(cpt, refs, tags, revs, cfg["emails"])
         if revs or tags:
-            problems += secret_problems(gitleaks_path(root), cpt, tags, revs)
+            problems += secret_problems(gitleaks_path(root), cpt, [("a tag message", m) for _t, m in tags], revs)
     except Exception as e:  # whatever went wrong, the push was not checked
-        said = str(e) if isinstance(e, (Refuse, RuntimeError)) else getattr(e, "strerror", None) or type(e).__name__
-        problems = [f"the check could not run: {said}"]
+        problems = [f"the check could not run: {reason(e)}"]
     if not problems:
         return 0
     lines = [f"push-check: refused, nothing was pushed ({why})."]
@@ -367,11 +381,92 @@ def cmd_hook(a):
     if unseen:
         lines.append("  The target has commits this clone does not: run `git fetch` first, then push again.")
     lines.append("  Change the commits (git commit --amend, git rebase) and push again.")
-    for n, line in enumerate(lines):
-        if cpt and cpt.names_in(line):  # a path that git or gitleaks prints, or the target's own name
-            line = "  (a line that holds a private name is not shown)" if n else "push-check: refused, nothing was pushed."
-        print(line.encode("ascii", "backslashreplace").decode(), file=sys.stderr)
+    if cpt and cpt.names_in(lines[0]):  # the target's own name
+        lines[0] = "push-check: refused, nothing was pushed."
+    for line in lines:
+        print(printable(cpt, line), file=sys.stderr)
     return 1
+
+
+def reason(e):
+    return str(e) if isinstance(e, (Refuse, RuntimeError)) else getattr(e, "strerror", None) or type(e).__name__
+
+
+def printable(cpt, line):
+    if cpt and cpt.names_in(line):  # in a path that git or gitleaks prints
+        return "  (a line that holds a private name is not shown)"
+    return line.encode("ascii", "backslashreplace").decode()
+
+
+# --- on GitHub ----------------------------------------------------------------------------------------------
+
+def event_parts(event):
+    """(revision arguments or None, [(sha, ref)], [(name, text)]) of a GitHub event."""
+    def known(sha):
+        return bool(sha.strip("0")) and git("cat-file", "-t", sha, check=False).strip() == "commit"
+
+    pr = event.get("pull_request")
+    if pr:
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        if not known(base) or not known(head):
+            raise Refuse("the pull request's commits are not here: check out with fetch-depth: 0")
+        return ([head, "--not", base], [(head, "refs/heads/" + pr["head"]["ref"])],
+                [("the pull request's title", pr["title"]), ("the pull request's body", pr["body"] or "")])
+    if "before" in event and "after" in event:  # a push
+        if not event["after"].strip("0"):
+            return None, [], []  # a deletion
+        # A new branch, or one whose old commits are gone after a forced push: everything counts as new.
+        return ([event["after"], *(["--not", event["before"]] if known(event["before"]) else [])],
+                [(event["after"], event["ref"])], [])
+    return ["HEAD"], [], []
+
+
+def cmd_ci(a):
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+    cpt, problems, note, count, ran = None, [], "", 0, False
+    try:
+        cpt = load_public_text()
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        head = ((event.get("pull_request") or {}).get("head") or {}).get("repo") or {}
+        if os.environ.get("PRIVATE_NAMES", "").strip():
+            note = cpt.load_names(".").strip(" ()")
+        elif "pull_request" in event and head.get("full_name", "").lower() != os.environ["GITHUB_REPOSITORY"].lower():
+            note = "no private names"
+            print("::warning::GitHub gives no secrets to a pull request from a fork, so private names were not looked "
+                  "for. Run the check with the names before merging.")
+        else:
+            raise Refuse("there is no private-name list. Add it to the repository as the secret PRIVATE_NAMES, one name "
+                         "per line; pull requests by Dependabot need it as a Dependabot secret too")
+        os.environ.pop("PRIVATE_NAMES", None)
+        revs, refs, texts = event_parts(event)
+        count = int(git("rev-list", "--count", *revs)) if revs else 0
+        problems = text_problems(cpt, refs, [], revs if count else None)
+        for where, text in texts:
+            problems += cpt.text_findings(text, lambda n, where=where: f"{where}, line {n}", code_aware=False)
+        with tempfile.TemporaryDirectory(prefix="push-check-") as tmp:
+            program = a.gitleaks or str(Path(tmp) / "gitleaks")
+            if not a.gitleaks:
+                fetch_gitleaks(Path(program))
+            problems += secret_problems(program, cpt, texts, revs if count else None)
+        failed = [p for p in problems if a.strict or PRIVATE.search(p)]
+        ran = True
+    except Exception as e:  # whatever went wrong, nothing was checked
+        problems = failed = [f"the check could not run: {reason(e)}"]
+    # Paths and commit text come from the pull request: no line of them may be read as a workflow command.
+    token = secrets.token_hex(16)
+    print(f"::stop-commands::{token}")
+    for p in problems:
+        for line in p.splitlines():
+            print(printable(cpt, f"{'FAIL' if p in failed else 'note'} {line}"))
+    print(f"::{token}::")
+    print(f"public-scan: {len(failed)} to fix, {len(problems) - len(failed)} to look at, in {count} commit(s)"
+          + (f" ({note})" if note else ""))
+    if not ran:
+        print("::error::public-scan could not run, so nothing was checked. The log says why.")
+    elif failed:
+        print("::error::public-scan failed. What it found is public already: replace a secret at its provider first, "
+              "then remove the text and rewrite the branch.")
+    return 1 if failed else 0
 
 
 # --- install, status, uninstall -----------------------------------------------------------------------------
@@ -533,9 +628,19 @@ def main(argv=None):
     p.add_argument("remote")
     p.add_argument("url")
     p.set_defaults(fn=cmd_hook)
+    p = sub.add_parser("ci", help="run by a workflow on GitHub")
+    p.add_argument("--strict", action="store_true", help="every finding fails the run")
+    p.add_argument("--gitleaks", metavar="FILE", help="use this program, do not download the pinned one")
+    p.set_defaults(fn=cmd_ci)
     a = ap.parse_args(argv)
+    # Leave through the normal exit, which removes the temporary folder.
+    for s in (signal.SIGTERM, signal.SIGHUP):  # windows-footgun: ok (Linux only, see fetch_gitleaks)
+        if signal.getsignal(s) == signal.SIG_DFL:
+            signal.signal(s, lambda *_: sys.exit(1))
     try:
         return a.fn(a)
+    except KeyboardInterrupt:
+        return 1
     except (Refuse, OSError) as e:
         print(f"push-check: {e}", file=sys.stderr)
         return 1 if a.cmd == "hook" else 2
