@@ -15,7 +15,8 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   repository on the machine that makes it, in every clone of the user who
   installs it. See README → Push check.
 - `scripts/check-public-text.py` (pre-commit hook `public-text`): refuses
-  private names, machine paths and insider phrases.
+  private names, machine paths and insider phrases. Names and paths are also found
+  where they are escaped, percent-encoded or written with dashes.
 - `checks.yaml`, the checks catalog, with the generated `docs/checks.md`,
   `.pre-commit-hooks.yaml` and the coverage report `scripts/checks_matrix.py`.
 - `reusable-content-scan.yml` / `actions/content-scan`: `exclude` input —

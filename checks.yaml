@@ -149,6 +149,9 @@ checks:
       git config `publictext.names`; `none` for a clone without a list); with neither
       the check refuses to run. A repo can list its allowed files in
       `.github/public-text-files.txt`. `--new` reports only what the given commits add.
+      Paths and names are also found with JSON or numeric HTML escapes, percent-encoded,
+      and with dashes (`-home-<name>-repo`). Not found: base64, the home folder of Windows,
+      and `-home-<name>` alone outside `projects/`.
 
   - id: public-scan
     title: Private names and secrets in what a push made public

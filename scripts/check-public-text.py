@@ -20,7 +20,8 @@ for insiders. It refuses (exit 1), naming file:line and the rule:
               digits, in any letter case;
   card-id     a 12-character hex token with at least one letter and one digit (the shape of an
               internal work-card id), outside fenced code blocks and outside URLs;
-  home-path   a path inside a named person's home folder (/home/NAME/, /Users/NAME/);
+  home-path   a path inside a named person's home folder (/home/NAME/, /Users/NAME/), also in other
+              spellings (see "Spellings");
   private-ip  an address from the private ranges 10/8, 172.16/12 and 192.168/16;
   session-id  an id or link of an agent session or chat (session_..., cse_..., cmsg_..., chan_...,
               claude.ai/code/ and claude.ai/chat/ links);
@@ -51,9 +52,17 @@ Private names. The names to keep out (machines, private repositories, people) ca
 a public repository, since the list would publish them. They come from outside it: the environment
 variable PRIVATE_NAMES (the list itself, for CI) or the file named by the git config key
 publictext.names. One name per line, "#" starts a comment, whole words, any letter case. A name of
-several words is found only as it is written in the list, on one line. The config
+several words is found only when it stands on one line; see "Spellings" for how it may be written. The config
 value "none" says this clone has no list, which is right for an outside contributor. With neither
 set the check refuses to run (exit 2), so a forgotten setup is never read as "clean".
+
+Spellings. The line rules (home-path, private-ip, session-id, name) also read each line with its
+escapes undone, up to three deep: backslashes before a slash (JSON), the codes \\u00XX, \\xXX, \\n, \\r
+and \\t, percent codes (a web address) and numeric HTML entities. home-path also finds the name Claude
+Code gives a project's folder, the path with a dash for every other character (-home-NAME-repo): after
+"projects/", or with two or more names after "-home-". In a private name, a character that is no letter
+or digit may also be a dash. Not found: base64, a path joined in another way, and the home folder of
+Windows (a private name in them is found where it stands as a word).
 
 File list. Every file is allowed unless the repository has .github/public-text-files.txt: one glob
 per line ("*" also matches "/"), "#" starts a comment. Then a tracked file that matches no line is a
@@ -84,6 +93,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
 
 FILE_LIST = ".github/public-text-files.txt"
 SELF = ("check-public-text.py", "check_public_text.py", "test_check_public_text.py")  # file names, in any folder
@@ -109,10 +119,14 @@ PROSE_SUFFIXES = {".md", ".mdx", ".txt", ".rst", ""}
 LIBRARY_RE = re.compile(r"(?i)(?<![\w-])(?:cl|q|an|src)-[a-z0-9]{8}(?![\w-])")
 CARD_RE = re.compile(r"(?i)(?<![0-9a-z])(?=[0-9a-f]{0,11}[a-f])(?=[0-9a-f]{0,11}[0-9])[0-9a-f]{12}(?![0-9a-z])")
 HOME_RE = re.compile(r"(?<![\w.])/(?:home|Users)/[A-Za-z_][\w.-]*(?=/|\b)")
+# The path with dashes. One name after -home- may be an option (-home-dir), so it counts only after projects/.
+DASHED_RE = re.compile(r"(?:(?<=projects/)|(?<![\w-]))-(?:home|Users)-(?:(?<=projects/-home-)|(?<=projects/-Users-)"
+                       r"|(?=[A-Za-z0-9]+-+[A-Za-z0-9]))[A-Za-z0-9][A-Za-z0-9-]*")
 IP_RE = re.compile(r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)")
 SESSION_RE = re.compile(r"(?<![A-Za-z0-9])(?:session|cse|cmsg|chan)_[A-Za-z0-9]{16,}|claude\.ai/(?:code|chat)/[\w/-]+")
-LINE_RULES = (("home-path", HOME_RE), ("private-ip", IP_RE), ("session-id", SESSION_RE))
+LINE_RULES = (("home-path", HOME_RE), ("home-path", DASHED_RE), ("private-ip", IP_RE), ("session-id", SESSION_RE))
 NAMES_RE = None  # set by load_names()
+ESCAPE_RE = re.compile(r"(?<!\\)\\+(?:(?=/)|(?:u00|x)([0-9A-Fa-f]{2})|[nrt])|&#(?:[xX]([0-9A-Fa-f]{1,6})|([0-9]{1,7}));")
 URL_RE = re.compile(r"https?://\S+")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
@@ -148,14 +162,44 @@ def load_names(root):
     if not names:
         raise RuntimeError("the private-name list is empty")
     # Longest first, in a lookahead: a name that starts with another one, or overlaps the next one, counts.
-    alternatives = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+    # A dash may stand for any character that is no letter or digit (see "Spellings").
+    alternatives = "|".join("".join(c if c.isalnum() else "-" if c == "-" else f"[{re.escape(c)}-]" for c in n)
+                            for n in sorted(names, key=len, reverse=True))
     NAMES_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?=(" + alternatives + r")(?![A-Za-z0-9]))")
     return f" ({len(names)} private names)"
 
 
+def _unescape(m):
+    code = m.group(1) or m.group(2)
+    n = int(code, 16) if code else int(m.group(3)) if m.group(3) else None
+    if n is None:
+        return "" if m.group(0).endswith("\\") else " "  # before a slash; \\n, \\r, \\t
+    return chr(n) if 32 <= n < 0x110000 else " "
+
+
+def spelled(line):
+    """The line, and the line with one, two and three layers of escapes undone (see "Spellings")."""
+    out = [line]
+    while len(out) < 4 and ("\\" in line or "%" in line or "&#" in line):
+        line = re.sub(r"[\r\n]", " ", urllib.parse.unquote(ESCAPE_RE.sub(_unescape, line)))
+        if line == out[-1]:
+            break
+        out.append(line)
+    return out
+
+
+def found_in(rx, line, group=0):
+    """What rx finds in the line in any spelling. The same text in two spellings is one find: as many of it count as
+    the spelling with the most has."""
+    most = collections.Counter()
+    for text in spelled(line):
+        most |= collections.Counter(m.group(group) for m in rx.finditer(text))
+    return list(most.elements())
+
+
 def names_in(text):
     """The private names in a text, in lower case."""
-    return [m.group(1).lower() for m in NAMES_RE.finditer(ZERO_WIDTH_RE.sub("", text))] if NAMES_RE else []
+    return [n.lower() for n in found_in(NAMES_RE, ZERO_WIDTH_RE.sub("", text), 1)] if NAMES_RE else []
 
 
 def phrase_line(line):
@@ -191,8 +235,8 @@ def scan(text, code_aware=True, prose=True, names_only=False):
         allowed = ALLOW_MARKER in line
         if not allowed:
             for rule, rx in LINE_RULES:
-                for m in rx.finditer(line):
-                    add(n, rule, m.group(0))
+                for matched in found_in(rx, line):
+                    add(n, rule, matched)
         if code_aware and FENCE_RE.match(line):
             fenced = not fenced
             kept.append("")
