@@ -25,6 +25,8 @@ spec.loader.exec_module(cpt)
 # Under a git hook, GIT_DIR and friends would send the fixtures' git calls into the host repository.
 for _key in [k for k in os.environ if k.startswith("GIT_")] + ["PRIVATE_NAMES"]:
     os.environ.pop(_key, None)
+# And the machine's own git settings must not decide a test: an identity, or a safe.directory of "*".
+os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
 def git(repo, *args):
@@ -622,7 +624,8 @@ class TestNew(unittest.TestCase):
         self.r.commit({"README.md": side}, "Side")
         git(self.r.root, "checkout", "-q", base)
         self.r.commit({"README.md": main}, "Main")
-        subprocess.run(["git", "-C", str(self.r.root), "merge", "-q", "side"], capture_output=True)
+        subprocess.run(["git", "-C", str(self.r.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "merge", "-q", "side"], capture_output=True)  # exits 1: a conflict, resolved below
         self.r.commit({"README.md": resolved}, "Merge side")
         self.assertEqual(len(git(self.r.root, "log", "-1", "--format=%P").split()), 2)
 
