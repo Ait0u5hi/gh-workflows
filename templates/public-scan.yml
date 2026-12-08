@@ -14,8 +14,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A run reads only its own push, so a push must never replace the waiting run of
+# an earlier one: every event that is not a pull request has a group of its own.
 concurrency:
-  group: public-scan-${{ github.ref }}
+  group: public-scan-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

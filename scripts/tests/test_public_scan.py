@@ -37,8 +37,8 @@ class Scan(t.Case):
             "title": title, "body": body, "base": {"sha": self.base, "ref": "main"},
             "head": {"sha": self.head(), "ref": ref, "repo": repo and {"full_name": repo}}}}
 
-    def push_event(self, before=None, after=None):
-        return {"before": before or self.base, "after": after or self.head(), "ref": "refs/heads/main"}
+    def push_event(self, before=None, after=None, ref="refs/heads/main"):
+        return {"before": before or self.base, "after": after or self.head(), "ref": ref}
 
     def scan(self, event, *args):
         Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(event), encoding="utf-8")
@@ -81,6 +81,7 @@ class Scan(t.Case):
     def test_a_private_name_or_a_secret_around_the_commits(self):
         self.commit(self.work, {"a.md": "fine\n"}, "Add")
         self.red("(a branch or tag name): [name]", self.pr(ref=f"fix/{NAME}-start"))
+        self.red("(a branch or tag name): [name]", self.push_event(ref=f"refs/heads/{NAME}"))
         self.red("the pull request's title, line 1: [name]", self.pr(title=f"Fix {NAME}"))
         self.red("the pull request's body, line 3: [name]", self.pr(body=f"Why\n\non {NAME}"))
         self.red("the pull request's title:1: [secret]", self.pr(title=f"Use {KEY}"))
@@ -104,6 +105,14 @@ class Scan(t.Case):
         # Everything is new to a new branch, after a forced push whose old commits are gone, and by hand.
         for event in (self.push_event(before=ZERO), self.push_event(before="1" * 40), {"inputs": None}):
             self.assertIn("in 3 commit(s)", self.red("[secret]", event))
+
+    def test_the_list_of_allowed_files_can_only_add_findings(self):
+        self.commit(self.work, {".github/public-text-files.txt": "*.md\n.github/*\n", "a.txt": "x\n"}, "Add")
+        self.assertIn("a.txt: [file]", self.green(self.pr()))
+        self.red("a.txt: [file]", self.pr(), "--strict")
+        self.commit(self.work, {"b.md": f"on {NAME} {KEY}\n"}, "Add")
+        out = self.red("b.md:1: [name]", self.pr())
+        self.assertIn("b.md:1: [secret]", out)
 
     def test_a_base_that_moved_on(self):
         self.git(self.work, "checkout", "-q", "-b", "topic")
@@ -141,6 +150,12 @@ class Scan(t.Case):
         pr = self.pr()
         pr["pull_request"]["base"]["sha"] = "1" * 40
         self.assertIn("fetch-depth: 0", self.red("could not run", pr))
+        self.program(self.gitleaks, f"#!/bin/sh\necho ERR /srv/{NAME}/x >&2\n")
+        r = self.scan(self.pr())  # which sees to it that the name is not printed
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("is not shown", r.stdout)
+        self.assertIn("nothing was checked", r.stdout)
+        self.assertNotIn("public already", r.stdout)
         self.program(self.gitleaks, "#!/bin/sh\nexit 0\n")
         self.red("did not find the example", self.pr())
         self.gitleaks.unlink()
@@ -180,6 +195,8 @@ class Scan(t.Case):
         own, template = (yaml.safe_load((REPO / p).read_text(encoding="utf-8"))
                          for p in (".github/workflows/public-scan.yml", "templates/public-scan.yml"))
         self.assertIn("edited", own[True]["pull_request"]["types"])
+        # GitHub drops a waiting run when a newer one joins its group, and no later run reads that push.
+        self.assertEqual(own["concurrency"]["group"], "public-scan-${{ github.event.pull_request.number || github.run_id }}")
         for key in (True, "permissions", "concurrency"):
             self.assertEqual(own[key], template[key])
         for w in (own, template):
@@ -189,8 +206,8 @@ class Scan(t.Case):
 class Leftovers(t.Case):
     def test_a_secret_in_a_folder_named_like_a_file_type(self):
         self.passes()
-        self.commit(self.work, {f"{d}/a.py": f"key {KEY}\n" for d in ("api.v2", "x.bin", "y.SVG", "a/z.pdf/b")}, "Add")
-        self.assertEqual(self.refused("api.v2/a.py:1: [secret]").count("[secret]"), 4)
+        self.commit(self.work, {f"{d}/a.py": f"key {KEY}\n" for d in ("api.v2", "x.bin", "y.SVG", "a/z.pdf/b", "go.mod")}, "Add")
+        self.assertEqual(self.refused("api.v2/a.py:1: [secret]").count("[secret]"), 5)
 
     def test_no_temporary_folder_stays(self):
         self.env["TMPDIR"] = str(self.tmp / "temporary")

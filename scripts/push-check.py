@@ -86,7 +86,7 @@ PLANTED = "ghp_" + "x7Kq9ZbT2mVw4RnY8sLd1HfJ6cPa3GuE5oXi"  # made up; gitleaks m
 ARCHIVE_ENDING = re.compile(r"(?i)\.(?=7z|br|bz2|gz|lz|mz|rar|s2|sz|tar|xz|zip|zst|zz)")
 # The same for these at the end of a folder's name: the rules skip images, fonts, documents and programs.
 FILE_TYPE = re.compile(r"(?i)\.(?=(?:bmp|gif|jpe?g|png|svg|tiff?|eot|[ot]tf|woff2?|docx?|xlsx?|pdf|bin|socket|vsidx|v2"
-                       r"|w?suo|dll|pdb|exe|gltf|gem|js|map|toml|xml|json|lock|refactorlog)$)")
+                       r"|w?suo|dll|pdb|exe|gltf|gem|js|map|toml|xml|json|lock|lockfile|refactorlog|mod|sum|work)$)")
 # The findings that fail a `ci` run without --strict.
 PRIVATE = re.compile(r": \[(?:(?:commit )?name|secret)\] .*\(not shown\)$")
 ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "amd64": "x64"}
@@ -416,13 +416,14 @@ def event_parts(event):
         if not event["after"].strip("0"):
             return None, [], []  # a deletion
         # A new branch, or one whose old commits are gone after a forced push: everything counts as new.
-        return [event["after"], *(["--not", event["before"]] if known(event["before"]) else [])], [], []
+        return ([event["after"], *(["--not", event["before"]] if known(event["before"]) else [])],
+                [(event["after"], event["ref"])], [])
     return ["HEAD"], [], []
 
 
 def cmd_ci(a):
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
-    cpt, problems, note, count = None, [], "", 0
+    cpt, problems, note, count, ran = None, [], "", 0, False
     try:
         cpt = load_public_text()
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
@@ -448,6 +449,7 @@ def cmd_ci(a):
                 fetch_gitleaks(Path(program))
             problems += secret_problems(program, cpt, texts, revs if count else None)
         failed = [p for p in problems if a.strict or PRIVATE.search(p)]
+        ran = True
     except Exception as e:  # whatever went wrong, nothing was checked
         problems = failed = [f"the check could not run: {reason(e)}"]
     # Paths and commit text come from the pull request: no line of them may be read as a workflow command.
@@ -459,7 +461,9 @@ def cmd_ci(a):
     print(f"::{token}::")
     print(f"public-scan: {len(failed)} to fix, {len(problems) - len(failed)} to look at, in {count} commit(s)"
           + (f" ({note})" if note else ""))
-    if failed:
+    if not ran:
+        print("::error::public-scan could not run, so nothing was checked. The log says why.")
+    elif failed:
         print("::error::public-scan failed. What it found is public already: replace a secret at its provider first, "
               "then remove the text and rewrite the branch.")
     return 1 if failed else 0

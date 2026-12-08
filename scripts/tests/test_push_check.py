@@ -52,7 +52,7 @@ assert sys.argv[1] == "dir" and not [k for k in os.environ if k.startswith("GITL
 assert "useDefault = true" in os.environ["GITLEAKS_CONFIG_TOML"] and not os.path.exists(".gitleaksignore")
 found = []
 for top, _dirs, files in os.walk("."):
-    if any(p.lower().endswith((".v2", ".bin", ".svg", ".pdf")) for p in top.split("/")):
+    if any(p.lower().endswith((".v2", ".bin", ".svg", ".pdf", "go.mod")) for p in top.split("/")):
         continue  # as the real one does
     for name in files:
         if any(e in name.lower() for e in {archive!r}):
