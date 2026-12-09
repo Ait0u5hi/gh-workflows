@@ -234,7 +234,7 @@ def text_problems(cpt, refs, tags, revs, emails=()):
     out = []
 
     def identity(where, name, email, always_fine=""):
-        if cpt.names_in(f"{name} <{email}>"):
+        if cpt.names_in(f"{name} <{email}>", placeholders=False):
             out.append(f"{where}: [name] a private name (not shown)")
         elif emails and email.lower() not in emails and email != always_fine:
             out.append(f"{where}: [identity] an address that is not on your list (not shown)")
@@ -242,7 +242,7 @@ def text_problems(cpt, refs, tags, revs, emails=()):
     for _sha, ref in refs:
         name = re.sub(r"^refs/(?:heads|tags|notes)/", "", ref)
         # The other text rules do not apply to a ref name: a branch may be named after a work item.
-        if cpt.names_in(name) or cpt.names_in(re.sub(r"[/_.-]+", " ", name)):
+        if cpt.names_in(name, placeholders=False) or cpt.names_in(re.sub(r"[/_.-]+", " ", name), placeholders=False):
             out.append("(a branch or tag name): [name] a private name (not shown)")
     for tagger, message in tags:
         m = re.match(r"tagger (.*)<([^>]*)>", tagger)
