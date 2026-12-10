@@ -28,6 +28,8 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   stripped.
 
 ### Changed
+- `scripts/check-public-text.py`: the card-id rule leaves the last group of a
+  UUID (8-4-4-4-12 hex), which has the same 12-hex shape.
 - `scripts/check-public-text.py` (and so `push-check.py` and the public scan): a
   name inside a longer `${PLACEHOLDER}` key is not a finding (`${NAME}` itself still
   is, and ref names and identities get no exception). A list line starting with `!`
