@@ -377,6 +377,33 @@ class TestPrivateData(unittest.TestCase):
         for text in ("maraquill", "mara.quill", "xmara-quill"):
             self.assertEqual(cpt.scan(text), [], text)
 
+    def test_a_name_inside_a_longer_placeholder_is_not_found(self):
+        os.environ["PRIVATE_NAMES"] = "kestrel"
+        self.addCleanup(os.environ.pop, "PRIVATE_NAMES")
+        cpt.load_names(self.r.root)
+        for text in ("ssh ${KESTREL_HOST}", "dir=${KESTREL_HOME}/x", "a\\n${MY_KESTREL}", "x %24%7BKESTREL_HOST%7D y"):
+            self.assertEqual(cpt.scan(text), [], text)
+        for text in ("ssh kestrel", "${KESTREL_HOST} on kestrel", "$KESTREL_HOST", "${KESTREL HOST}", "{KESTREL_HOST}",
+                     "${kestrel}", "${KESTREL}", "a\\n${kestrel}", "${${kestrel}}", "kestrel${X}", "${X}kestrel"):
+            self.assertEqual([x.rule for x in cpt.scan(text)], ["name"], text)
+        self.assertEqual(cpt.names_in("feature/${KESTREL_HOST}", placeholders=False), ["kestrel"])
+
+    def test_a_public_phrase_lets_only_a_name_wholly_inside_it_through(self):
+        os.environ["PRIVATE_NAMES"] = "kestrel\nkestrel orin pro\nfoo kestrel\norin box\n! Kestrel Orin  # a product\n"
+        self.addCleanup(os.environ.pop, "PRIVATE_NAMES")
+        self.assertEqual(cpt.load_names(self.r.root), " (4 private names)")
+        for text in ("the Kestrel Orin board", "kestrel-orin.md"):
+            self.assertEqual(cpt.scan(text), [], text)
+        for text in ("kestrel", "Kestrel Orin on kestrel", "kestrel orinoco", "the kestrel box"):
+            self.assertIn("name", [x.rule for x in cpt.scan(text)], text)
+        self.assertEqual(cpt.names_in("kestrel orin pro"), ["kestrel orin pro"])
+        self.assertEqual(cpt.names_in("foo kestrel orin"), ["foo kestrel"])
+        self.assertEqual(cpt.names_in("kestrel orin box"), ["orin box"])
+        for bad in ("! Kestrel Orin\n", "kestrel\n!Kestrel\n"):
+            os.environ["PRIVATE_NAMES"] = bad
+            with self.assertRaises(RuntimeError):
+                cpt.load_names(self.r.root)
+
     def test_the_folder_of_one_name_counts_only_below_projects(self):
         dashed = "-ho" + "me-sam"
         for name in (dashed, "-Us" + "ers-sam"):

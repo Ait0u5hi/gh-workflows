@@ -56,6 +56,16 @@ several words is found only when it stands on one line; see "Spellings" for how 
 value "none" says this clone has no list, which is right for an outside contributor. With neither
 set the check refuses to run (exit 2), so a forgotten setup is never read as "clean".
 
+Placeholders and public phrases. A placeholder such as ${MAIN_HOST} (a dollar sign, braces, letters,
+digits and underscores) stands for a value kept outside the repository, so a name inside one is not a
+finding when the placeholder's key is more than the name: ${KESTREL_HOST} passes, ${KESTREL} does not.
+This holds in every spelling (see "Spellings"), and not in ref names and identities (push-check.py).
+A line of the list that starts with "!" is a public phrase, not a name: a name that stands wholly
+inside it is not a finding ("!Acme Falcon" for a public product whose name holds a private one). As in
+a name, a dash may stand for any character in the phrase that is no letter or digit. A name that only
+overlaps the phrase, or stands next to it, is still found. A phrase equal to a name is an error (exit 2).
+Before this, a list line could not start with "!".
+
 Spellings. The line rules (home-path, private-ip, session-id, name) also read each line with its
 escapes undone, up to three deep: backslashes before a slash (JSON), the codes \\u00XX, \\xXX, \\n, \\r
 and \\t, percent codes (a web address) and numeric HTML entities. home-path also finds the name Claude
@@ -126,6 +136,8 @@ IP_RE = re.compile(r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168
 SESSION_RE = re.compile(r"(?<![A-Za-z0-9])(?:session|cse|cmsg|chan)_[A-Za-z0-9]{16,}|claude\.ai/(?:code|chat)/[\w/-]+")
 LINE_RULES = (("home-path", HOME_RE), ("home-path", DASHED_RE), ("private-ip", IP_RE), ("session-id", SESSION_RE))
 NAMES_RE = None  # set by load_names()
+PUBLIC_RE = None  # the list's "!" phrases, set by load_names()
+PLACEHOLDER_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 ESCAPE_RE = re.compile(r"(?<!\\)\\+(?:(?=/)|(?:u00|x)([0-9A-Fa-f]{2})|[nrt])|&#(?:[xX]([0-9A-Fa-f]{1,6})|([0-9]{1,7}));")
 URL_RE = re.compile(r"https?://\S+")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -140,7 +152,8 @@ PREFIX_RE = re.compile(r"^\s*(?:#+|//+|--|;+|\*+(?!\*)|>(?:\s*>)*)[ \t]?")
 def load_names(root):
     """Set NAMES_RE from PRIVATE_NAMES or the file in git config publictext.names. Returns a note for
     the result line. Raises RuntimeError when neither is set, or when the list is missing or empty."""
-    global NAMES_RE
+    global NAMES_RE, PUBLIC_RE
+    PUBLIC_RE = None
     text = os.environ.get("PRIVATE_NAMES", "")
     if not text.strip():
         p = subprocess.run(["git", "-C", str(root), "config", "--get", "publictext.names"],
@@ -158,15 +171,25 @@ def load_names(root):
             raise RuntimeError(f"cannot read the private-name list: {e.strerror}") from None
         except UnicodeDecodeError:
             raise RuntimeError("the private-name list is not UTF-8") from None
-    names = [n for n in (ln.split("#", 1)[0].strip() for ln in text.lstrip("\ufeff").splitlines()) if n]
+    entries = [n for n in (ln.split("#", 1)[0].strip() for ln in text.lstrip("\ufeff").splitlines()) if n]
+    names = [n for n in entries if not n.startswith("!")]
+    public = [n[1:].strip() for n in entries if n.startswith("!") and n[1:].strip()]
     if not names:
         raise RuntimeError("the private-name list is empty")
-    # Longest first, in a lookahead: a name that starts with another one, or overlaps the next one, counts.
-    # A dash may stand for any character that is no letter or digit (see "Spellings").
-    alternatives = "|".join("".join(c if c.isalnum() else "-" if c == "-" else f"[{re.escape(c)}-]" for c in n)
-                            for n in sorted(names, key=len, reverse=True))
-    NAMES_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?=(" + alternatives + r")(?![A-Za-z0-9]))")
+    same = {re.sub(r"[^a-z0-9]+", "-", n.lower()) for n in names} & {re.sub(r"[^a-z0-9]+", "-", n.lower()) for n in public}
+    if same:
+        raise RuntimeError(f"{len(same)} public phrase(s) in the private-name list equal a name and would switch it off")
+    NAMES_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?=(" + _alternatives(names) + r")(?![A-Za-z0-9]))")
+    if public:
+        PUBLIC_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?:" + _alternatives(public) + r")(?![A-Za-z0-9])")
     return f" ({len(names)} private names)"
+
+
+def _alternatives(names):
+    """Longest first: a name that starts with another one, or overlaps the next one, counts (NAMES_RE puts them
+    in a lookahead). A dash may stand for any character that is no letter or digit (see "Spellings")."""
+    return "|".join("".join(c if c.isalnum() else "-" if c == "-" else f"[{re.escape(c)}-]" for c in n)
+                    for n in sorted(names, key=len, reverse=True))
 
 
 def _unescape(m):
@@ -197,9 +220,26 @@ def found_in(rx, line, group=0):
     return list(most.elements())
 
 
-def names_in(text):
-    """The private names in a text, in lower case."""
-    return [n.lower() for n in found_in(NAMES_RE, ZERO_WIDTH_RE.sub("", text), 1)] if NAMES_RE else []
+def _exempt(line, m, placeholders):
+    """Whether the name NAMES_RE found at m stands wholly inside a public phrase, or inside a placeholder whose key
+    is longer than the name (${NAME} itself is the name, published)."""
+    a, b = m.start(1), m.start(1) + len(m.group(1))
+    if PUBLIC_RE and any(p.start() <= a and b <= p.end() for p in PUBLIC_RE.finditer(line)):
+        return True
+    name = re.sub(r"[^a-z0-9]", "_", m.group(1).lower())
+    return placeholders and any(p.start() <= a and b <= p.end() and p.group(1).lower() != name
+                                for p in PLACEHOLDER_RE.finditer(line))
+
+
+def names_in(text, placeholders=True):
+    """The private names in a text, in lower case. placeholders=False: a placeholder is no exception (ref names
+    and identities, where it has no meaning)."""
+    if not NAMES_RE:
+        return []
+    most = collections.Counter()
+    for line in spelled(ZERO_WIDTH_RE.sub("", text)):
+        most |= collections.Counter(m.group(1) for m in NAMES_RE.finditer(line) if not _exempt(line, m, placeholders))
+    return [n.lower() for n in most.elements()]
 
 
 def phrase_line(line):

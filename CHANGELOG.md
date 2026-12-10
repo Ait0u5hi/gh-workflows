@@ -28,6 +28,11 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   stripped.
 
 ### Changed
+- `scripts/check-public-text.py` (and so `push-check.py` and the public scan): a
+  name inside a longer `${PLACEHOLDER}` key is not a finding (`${NAME}` itself still
+  is, and ref names and identities get no exception). A list line starting with `!`
+  is now a public phrase (a product whose name holds a private one): a name wholly
+  inside it passes. A phrase equal to a name is an error.
 - Docs: this repo's `main` and `v*` tags are now protected by rulesets
   (required CI + PR Governance checks, squash-only PRs, no force-push or
   deletion; admin-only tag changes). README Security model / Versioning and
