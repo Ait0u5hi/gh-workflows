@@ -112,6 +112,18 @@ class TestRules(unittest.TestCase):
         text = f"see https://example.org/x/{CARD}/y\n```\n{CARD}\n```\n"
         self.assertEqual(self.run_case({"docs/a.md": text}), [])
 
+    def test_last_group_of_a_uuid_is_not_a_card_id(self):
+        uuid = "3f2a9c1e-7b4d-4e8a-9c2f-" + CARD
+        self.assertEqual(cpt.text_findings(f"id {uuid} and {uuid.upper()}", str), [])
+
+    def test_card_id_beside_a_uuid_is_still_found(self):
+        f = cpt.text_findings(f"id 3f2a9c1e-7b4d-4e8a-9c2f-0123456789ab then {CARD}", str)
+        self.assertEqual(len(f), 1, f)
+
+    def test_card_id_after_a_broken_uuid_is_still_found(self):
+        f = cpt.text_findings(f"x-7b4d-4e8a-9c2f-{CARD}", str)
+        self.assertTrue(f, f)
+
     def test_hex_without_a_letter_or_digit_is_left(self):
         self.assertEqual(cpt.text_findings("123456789012 and abcdefabcdef", str), [])
 

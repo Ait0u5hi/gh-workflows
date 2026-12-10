@@ -19,7 +19,8 @@ for insiders. It refuses (exit 1), naming file:line and the rule:
   library-id  ids of a private research library: cl-/q-/an-/src- followed by 8 letters or
               digits, in any letter case;
   card-id     a 12-character hex token with at least one letter and one digit (the shape of an
-              internal work-card id), outside fenced code blocks and outside URLs;
+              internal work-card id), outside fenced code blocks, URLs and UUIDs (8-4-4-4-12
+              hex, whose last group has the same shape);
   home-path   a path inside a named person's home folder (/home/NAME/, /Users/NAME/), also in other
               spellings (see "Spellings");
   private-ip  an address from the private ranges 10/8, 172.16/12 and 192.168/16;
@@ -140,6 +141,7 @@ PUBLIC_RE = None  # the list's "!" phrases, set by load_names()
 PLACEHOLDER_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 ESCAPE_RE = re.compile(r"(?<!\\)\\+(?:(?=/)|(?:u00|x)([0-9A-Fa-f]{2})|[nrt])|&#(?:[xX]([0-9A-Fa-f]{1,6})|([0-9]{1,7}));")
 URL_RE = re.compile(r"https?://\S+")
+UUID_RE = re.compile(r"(?i)(?<![0-9a-z-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-z-])")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
 # Bounded, and no bracket inside a bracket: one very long line must not take minutes.
@@ -288,7 +290,7 @@ def scan(text, code_aware=True, prose=True, names_only=False):
         for m in LIBRARY_RE.finditer(line):
             add(n, "library-id", m.group(0))
         if not fenced:
-            for m in CARD_RE.finditer(URL_RE.sub(" ", line)):
+            for m in CARD_RE.finditer(UUID_RE.sub(" ", URL_RE.sub(" ", line))):
                 add(n, "card-id", m.group(0))
     joined = "\n".join(kept)
     for m in (PHRASE_RE if prose else PHRASE_RE_CODE).finditer(joined):
