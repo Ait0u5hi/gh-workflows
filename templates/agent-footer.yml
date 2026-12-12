@@ -1,0 +1,21 @@
+# Copy to .github/workflows/agent-footer.yml. Removes the attribution footer and
+# claude.ai links that a hosted agent session adds to a pull request body.
+name: Agent Footer
+
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-footer-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  agent-footer:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-agent-footer.yml@v2
