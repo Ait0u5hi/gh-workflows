@@ -169,7 +169,7 @@ def config_from_env(env):
     except (KeyError, ValueError) as e:
         print(f"::error::auto-merge: bad configuration ({e.__class__.__name__})")
         return None
-    if cfg["method"] not in MERGE_METHODS or not re.fullmatch(r"[0-9a-f]{40}", cfg["head_sha"]):
+    if cfg["method"] not in MERGE_METHODS or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", cfg["head_sha"]):
         print("::error::auto-merge: merge-method or head commit is not valid")
         return None
     if not cfg["prefixes"] or cfg["max_files"] < 1 or cfg["max_lines"] < 1:

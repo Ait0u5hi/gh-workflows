@@ -149,10 +149,16 @@ class Config(unittest.TestCase):
         self.assertEqual(cfg["method"], "merge")
 
     def test_bad_values_refuse(self):
-        for extra in [{"MERGE_METHOD": "force"}, {"HEAD_SHA": "main"}, {"MAX_FILES": "x"},
-                      {"MAX_LINES": "0"}, {"BRANCH_PREFIXES": " "}]:
+        for extra in [{"MERGE_METHOD": "force"}, {"HEAD_SHA": "main"}, {"HEAD_SHA": "a" * 41}, {"HEAD_SHA": "A" * 40},
+                      {"MAX_FILES": "x"}, {"MAX_LINES": "0"}, {"BRANCH_PREFIXES": " "}]:
             with self.subTest(extra=extra):
                 self.assertIsNone(amg.config_from_env({**self.ENV, **extra}))
+
+    def test_sha256_repository_commit_is_valid(self):
+        # A repository in git's SHA-256 object format names its commits with 64 hex digits.
+        cfg = amg.config_from_env({**self.ENV, "HEAD_SHA": "b" * 64})
+        self.assertIsNotNone(cfg)
+        self.assertEqual(cfg["head_sha"], "b" * 64)
 
     def test_kill_switch_merges_nothing(self):
         self.assertEqual(amg.main({**self.ENV, "AUTO_MERGE_DISABLED": "true"}), 0)

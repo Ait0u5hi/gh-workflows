@@ -50,6 +50,11 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   deletion; admin-only tag changes). README Security model / Versioning and
   CONTRIBUTION-STANDARD §9 describe the enforcement as it now is.
 
+### Fixed
+- `scripts/auto-merge-gate.py`: a head commit of 64 hex digits (a repository in
+  git's SHA-256 object format) is valid. It was refused as "merge-method or head
+  commit is not valid", so auto-merge failed after every CI run in such a repo.
+
 ## [v2] — 2026-11-11
 
 `v1` is frozen at `b43f688` and gets no backports. Everything below is new
