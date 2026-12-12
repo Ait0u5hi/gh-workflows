@@ -78,9 +78,18 @@ When a decision replaces an earlier one, retire the old one in the same PR: mark
 have the new one name what it supersedes. A decision record that quietly stops being true is worse
 than none.
 
-> **Format is under review** (as of 2026-11). These repos currently use four different ADR header
-> shapes, and no automated check enforces one. Until a canonical format is chosen: follow the shape
-> already used in the repo you are working in.
+**Format (since 2026-12): [MADR 4.0.0](https://github.com/adr/madr/tree/4.0.0)** with two additions:
+a `revisit-by` date in the front matter, and an `Adoption trigger` section that names the event which
+would reopen a deferred or rejected option. MADR's `Confirmation` section (how compliance is checked)
+is required, not optional. Start from [`templates/adr-template.md`](../templates/adr-template.md).
+
+`python3 scripts/check-adr.py <files>` checks the front matter (`status`, `date`, `revisit-by`), the
+required sections and that at least two options were considered; `--deleted-from <base>` also refuses
+a record deleted from an `adr/` directory. A superseded record is kept with status
+`superseded by ADR-NNNN`, never deleted.
+
+Records written before this format keep their shape. Use the template for every new record, and move
+a record to it when you edit it for any other reason.
 
 ## 6. Security
 
