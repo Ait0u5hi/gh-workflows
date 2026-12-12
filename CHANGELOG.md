@@ -7,6 +7,13 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Added
+- `reusable-auto-merge.yml` / `actions/auto-merge` (template
+  `templates/auto-merge.yml`, script `scripts/auto-merge-gate.py`): merges a
+  small pull request from an agent branch once every check on its head commit
+  passed. At most 5 files and 100 lines, no protected path, same repository,
+  not a draft. Runs on `workflow_run` and merges through the API, so it needs
+  no branch rules and no repository setting. Kill switch variable
+  `AUTO_MERGE_DISABLED`, opt-out label `no-auto-merge`, `dry-run` input.
 - `reusable-public-scan.yml` / `actions/public-scan` (template
   `templates/public-scan.yml`): private names and secrets in the commits of a
   pull request or push and in the pull request's text, with the checks of

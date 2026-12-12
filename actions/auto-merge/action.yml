@@ -1,0 +1,69 @@
+# Composite action backing reusable-auto-merge.yml: runs scripts/auto-merge-gate.py
+# of this repository, at the same commit as this action. It reads the pull request
+# through the API only; nothing of the pull request is checked out or run.
+name: Auto-merge
+description: >-
+  Merge a small agent pull request once every check on its head commit has
+  passed and it touches no protected path.
+
+inputs:
+  token:
+    description: A token that may merge (contents write).
+    required: true
+  head-sha:
+    description: The head commit of the run that finished.
+    required: true
+  max-files:
+    description: Most changed files a pull request may have.
+    required: false
+    default: "5"
+  max-lines:
+    description: Most added plus deleted lines.
+    required: false
+    default: "100"
+  branch-prefixes:
+    description: Space-separated branch prefixes of agent pull requests.
+    required: false
+    default: "claude/"
+  protected-paths:
+    description: Space-separated extra protected patterns, added to the defaults.
+    required: false
+    default: ""
+  required-checks:
+    description: Space-separated check names that must have run and passed.
+    required: false
+    default: ""
+  merge-method:
+    description: merge | squash | rebase
+    required: false
+    default: "merge"
+  dry-run:
+    description: true | false. With true, report what would merge and merge nothing.
+    required: false
+    default: "false"
+  disabled:
+    description: The repository variable AUTO_MERGE_DISABLED (kill switch).
+    required: false
+    default: ""
+
+branding:
+  icon: git-merge
+  color: green
+
+runs:
+  using: composite
+  steps:
+    - name: Merge if every gate holds
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        MAX_FILES: ${{ inputs.max-files }}
+        MAX_LINES: ${{ inputs.max-lines }}
+        BRANCH_PREFIXES: ${{ inputs.branch-prefixes }}
+        PROTECTED_PATHS: ${{ inputs.protected-paths }}
+        REQUIRED_CHECKS: ${{ inputs.required-checks }}
+        MERGE_METHOD: ${{ inputs.merge-method }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        AUTO_MERGE_DISABLED: ${{ inputs.disabled }}
+      run: python3 -I "${GITHUB_ACTION_PATH}/../../scripts/auto-merge-gate.py"
