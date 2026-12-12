@@ -1,0 +1,73 @@
+# Reusable: merge a small agent pull request on its own once every check on it
+# has passed. Callers: see templates/auto-merge.yml
+#
+# The caller runs on workflow_run, so this always runs the caller's workflow
+# file from the default branch, never one a pull request changed, and nothing of
+# the pull request is checked out. The gates (caps, protected paths, agent
+# branch, checks) are in scripts/auto-merge-gate.py. A merge made with the
+# workflow token starts no other workflow, so the push to the default branch
+# does not run CI again; the pull request's own runs already checked the commit.
+name: Reusable Auto-merge
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        default: ubuntu-latest
+        description: A Linux runner with Python 3.9 or later.
+      max-files:
+        type: number
+        default: 5
+        description: Most changed files a pull request may have.
+      max-lines:
+        type: number
+        default: 100
+        description: Most added plus deleted lines.
+      branch-prefixes:
+        type: string
+        default: "claude/"
+        description: Space-separated branch prefixes of agent pull requests.
+      protected-paths:
+        type: string
+        default: ""
+        description: Space-separated extra protected patterns, added to the defaults.
+      required-checks:
+        type: string
+        default: ""
+        description: Space-separated check names that must have run and passed.
+      merge-method:
+        type: string
+        default: merge
+        description: merge, squash or rebase.
+      dry-run:
+        type: boolean
+        default: false
+        description: Report what would merge and merge nothing.
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: auto-merge
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: $/actions/auto-merge
+        with:
+          token: ${{ github.token }}
+          head-sha: ${{ github.event.workflow_run.head_sha }}
+          max-files: ${{ inputs.max-files }}
+          max-lines: ${{ inputs.max-lines }}
+          branch-prefixes: ${{ inputs.branch-prefixes }}
+          protected-paths: ${{ inputs.protected-paths }}
+          required-checks: ${{ inputs.required-checks }}
+          merge-method: ${{ inputs.merge-method }}
+          dry-run: ${{ inputs.dry-run }}
+          disabled: ${{ vars.AUTO_MERGE_DISABLED }}

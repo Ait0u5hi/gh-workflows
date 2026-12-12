@@ -1,0 +1,39 @@
+# Copy to .github/workflows/auto-merge.yml to let small agent pull requests merge
+# on their own. A pull request merges only when it comes from a branch in this
+# repository named like an agent branch (claude/ by default), is not a draft,
+# changes at most 5 files and 100 lines, touches no protected path (workflows,
+# dependency and lock files, auth, crypto, secrets, licences), and every check
+# on its head commit passed. Everything else waits for a person.
+#
+# List under `workflows:` the name of EVERY workflow that runs on pull requests
+# here: the gate runs after each one finishes and merges after the last.
+# Stop it at once: Settings → Secrets and variables → Actions → Variables,
+# AUTO_MERGE_DISABLED = true. Opt one pull request out with the label
+# no-auto-merge. Try it first with `dry-run: true`.
+#
+# workflow_run runs this file from the default branch with a write token, never
+# a version a pull request changed; the reusable never checks out pull request
+# code and refuses branches from forks.
+name: Auto-merge
+
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] reads the pull request through the API only
+    workflows: [CI, Public Scan]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: auto-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    permissions:
+      contents: write
+      pull-requests: read
+      checks: read
+      statuses: read
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-auto-merge.yml@v2
+    with:
+      dry-run: false

@@ -172,6 +172,29 @@ checks:
       the run only with `strict: true`. The same script, installed on a machine, checks
       a push before it leaves (README, Push check).
 
+  - id: auto-merge
+    title: Merge small agent pull requests once every check passed
+    refuses: >-
+      To merge a pull request from a fork, a draft, a branch outside the agent
+      prefixes, one over 5 files or 100 lines, one touching a protected path
+      (workflows, dependency and lock files, auth, crypto, secrets, licences), or
+      one with a check that did not pass
+    red_case: none-yet
+    mode: report
+    entry_points:
+      ci:
+        - .github/workflows/reusable-auto-merge.yml
+        - actions/auto-merge
+      pre_commit_id: null
+      script: scripts/auto-merge-gate.py
+    note: >-
+      Not a check but the merge itself: it never fails a run, it merges or says
+      which gate held the pull request back. The caps and the first protected
+      patterns are the fleet's housekeeping caps and security_touch_patterns.
+      A caller runs on workflow_run and lists every workflow that runs on pull
+      requests. Kill switch: the repository variable AUTO_MERGE_DISABLED = true;
+      opt one pull request out with the label no-auto-merge.
+
   - id: contributor-check
     title: Contributor attribution
     refuses: A PR whose commit author emails have no mapping under contributors/emails/
