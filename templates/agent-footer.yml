@@ -16,5 +16,6 @@ concurrency:
 jobs:
   agent-footer:
     permissions:
+      contents: read
       pull-requests: write
     uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-agent-footer.yml@v2
