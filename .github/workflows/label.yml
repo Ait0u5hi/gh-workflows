@@ -6,10 +6,13 @@
 # https://github.com/actions/labeler
 
 name: Labeler
-# pull_request_target runs with a write token in the BASE repo's context. Safe
-# here only because nothing checks out or runs PR code: actions/labeler reads
-# its config from the base branch and only applies labels.
-on: [pull_request_target]
+# pull_request, not pull_request_target: GitHub now refuses pull_request_target
+# on public repositories unless an Actions policy allows it, and every run here
+# ended in "startup failure" from 2026-12-07. A pull request from a branch of this
+# repository gets a write token under pull_request; one from a fork gets a
+# read-only token and would fail, so the job runs for same-repository branches
+# only. Nothing checks out or runs pull request code.
+on: [pull_request]
 
 permissions: {}
 
@@ -19,7 +22,7 @@ concurrency:
 
 jobs:
   label:
-
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
