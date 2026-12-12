@@ -28,6 +28,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 | `content-scan` | Text matching the caller's forbidden-pattern list (private hostnames, internal jargon, journal-voice phrases) | enforce | `reusable-content-scan.yml`, `actions/content-scan` | `content-scan` | `scripts/content-scan.sh` |
 | `public-text` | Private names, home-folder paths, private addresses, ids of private systems and insider phrases, in files, commit messages or pull request text | enforce | - | `public-text` | `scripts/check-public-text.py` |
 | `public-scan` | A private name or a secret in the commits of the pull request or push (the whole history on dispatch), or in the pull request's branch name, title or body | enforce | `reusable-public-scan.yml`, `actions/public-scan` | - | `scripts/push-check.py` |
+| `auto-merge` | To merge a pull request from a fork, a draft, a branch outside the agent prefixes, one over 5 files or 100 lines, one touching a protected path (workflows, dependency and lock files, auth, crypto, secrets, licences), or one with a check that did not pass | report | `reusable-auto-merge.yml`, `actions/auto-merge` | - | `scripts/auto-merge-gate.py` |
 | `contributor-check` | A PR whose commit author emails have no mapping under contributors/emails/ | enforce | `reusable-contributor-check.yml` | - | - |
 | `doc-commands` | In a doc's fenced shell blocks, a `--state` value that gh rejects (gh search issues/prs, gh issue list, gh pr list), or a gh or git command that does not split into shell words | enforce | `reusable-doc-commands.yml` | `doc-commands` | `scripts/check-doc-commands.py` |
 | `repo-docs` | A repo missing CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE or the PR template, or whose CONTRIBUTING does not link the shared standard | enforce | `reusable-repo-docs.yml` | `repo-docs` | `scripts/check-repo-docs.py` |
@@ -88,6 +89,16 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - Pre-commit: -
 - Script: `scripts/push-check.py`
 - Note: The names come from a repository secret; a run without it fails, except for a pull request from a fork. The other rules of `public-text` are printed and fail the run only with `strict: true`. The same script, installed on a machine, checks a push before it leaves (README, Push check).
+
+### `auto-merge`: Merge small agent pull requests once every check passed
+
+- Refuses: To merge a pull request from a fork, a draft, a branch outside the agent prefixes, one over 5 files or 100 lines, one touching a protected path (workflows, dependency and lock files, auth, crypto, secrets, licences), or one with a check that did not pass
+- Red case: none-yet
+- Mode: report
+- CI: `reusable-auto-merge.yml`, `actions/auto-merge`
+- Pre-commit: -
+- Script: `scripts/auto-merge-gate.py`
+- Note: Not a check but the merge itself: it never fails a run, it merges or says which gate held the pull request back. The caps and the first protected patterns are the fleet's housekeeping caps and security_touch_patterns. A caller runs on workflow_run and lists every workflow that runs on pull requests. Kill switch: the repository variable AUTO_MERGE_DISABLED = true; opt one pull request out with the label no-auto-merge.
 
 ### `contributor-check`: Contributor attribution
 

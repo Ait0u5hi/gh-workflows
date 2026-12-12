@@ -55,6 +55,8 @@ class SelfReferences(unittest.TestCase):
 
 class ActionlintIgnoresStayNarrow(unittest.TestCase):
     ALLOWED = {
+        ".github/workflows/reusable-auto-merge.yml":
+            ['specifying action "\\$/actions/auto-merge" in invalid format because ref is missing'],
         ".github/workflows/reusable-content-scan.yml":
             ['specifying action "\\$/actions/content-scan" in invalid format because ref is missing'],
         ".github/workflows/reusable-crossplatform-lint.yml":
