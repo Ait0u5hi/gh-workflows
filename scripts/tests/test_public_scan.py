@@ -96,6 +96,14 @@ class Scan(t.Case):
             self.red("[phrase]", event, "--strict")
         self.assertIn("note the pull request's body, line 1: [phrase]", self.green(self.pr(body=f"By {OWNER}.")))
 
+    def test_an_internal_document_fails_without_strict(self):
+        self.commit(self.work, {"docs/decisions.md": "# Log\n"}, "Add")
+        self.red("docs/decisions.md: [internal-doc]", self.pr())
+        self.red("docs/decisions.md: [internal-doc]", self.push_event())
+        self.git(self.work, "reset", "-q", "--hard", self.base)
+        self.commit(self.work, {"docs/decisions.md": "<!-- visibility: public -->\n# Log\n"}, "Add")
+        self.green(self.pr())
+
     def test_what_the_base_has_does_not_fail(self):
         self.commit(self.work, {"old.md": f"on {NAME} {KEY}\n" + "line\n" * 40}, f"On {NAME}")
         self.base = self.head()

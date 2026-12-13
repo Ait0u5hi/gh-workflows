@@ -18,6 +18,14 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   `.github` repository.
 
 ### Added
+- `scripts/check-public-text.py`: rule `internal-doc`. A decision log or ADR,
+  plan, roadmap, design note, comparison with other tools, market or peer
+  research, handoff or retrospective is refused in a public repository, by its
+  name or folder, and any text file whose first 40 lines hold
+  `visibility: internal`. A document meant for users that has such a name
+  passes with `visibility: public` in its first lines. Only a file a push makes
+  internal is refused, so older ones never block. `push-check.py ci` fails on
+  it without `--strict`, as for a private name or a secret.
 - `reusable-auto-merge.yml` / `actions/auto-merge` (template
   `templates/auto-merge.yml`, script `scripts/auto-merge-gate.py`): merges a
   small pull request from an agent branch once every check on its head commit

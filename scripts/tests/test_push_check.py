@@ -217,6 +217,11 @@ class WhichPushesAreChecked(Case):
 
 
 class WhatIsChecked(Case):
+    def test_an_internal_document(self):
+        self.passes()
+        self.commit(self.work, {"docs/roadmap.md": "# Next\n"}, "Add")
+        self.refused("docs/roadmap.md: [internal-doc]")
+
     def test_a_secret(self):
         self.passes()
         self.commit(self.work, {"a.txt": f"one\nkey {KEY}\n"}, "Add")

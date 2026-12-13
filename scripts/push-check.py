@@ -19,8 +19,9 @@ of git hooks (`git config --global core.hooksPath`).
   push-check.py ci [--strict] [--gitleaks FILE]
       what actions/public-scan runs on GitHub, for pushes that no hook saw: the same checks over the commits of
       the pull request or push in GITHUB_EVENT_PATH (any other event: the whole history), the branch name and
-      the pull request's title and body. The private names come from the variable PRIVATE_NAMES. A private name
-      or a secret fails the run. Findings of the other text rules are printed and fail it only with --strict:
+      the pull request's title and body. The private names come from the variable PRIVATE_NAMES. A private name,
+      a secret or an internal document (a decision log, plan, roadmap, design note or comparison) fails the
+      run. Findings of the other text rules are printed and fail it only with --strict:
       GitHub and automation write such text themselves. Commit addresses are not checked.
 
 Which pushes are checked. GitHub is asked about the target. Public repositories, and private ones with the
@@ -87,8 +88,9 @@ ARCHIVE_ENDING = re.compile(r"(?i)\.(?=7z|br|bz2|gz|lz|mz|rar|s2|sz|tar|xz|zip|z
 # The same for these at the end of a folder's name: the rules skip images, fonts, documents and programs.
 FILE_TYPE = re.compile(r"(?i)\.(?=(?:bmp|gif|jpe?g|png|svg|tiff?|eot|[ot]tf|woff2?|docx?|xlsx?|pdf|bin|socket|vsidx|v2"
                        r"|w?suo|dll|pdb|exe|gltf|gem|js|map|toml|xml|json|lock|lockfile|refactorlog|mod|sum|work)$)")
-# The findings that fail a `ci` run without --strict.
-PRIVATE = re.compile(r": \[(?:(?:commit )?name|secret)\] .*\(not shown\)$")
+# The findings that fail a `ci` run without --strict: a private name, a secret, and an internal document
+# (GitHub and automation never write one, so it is not noise).
+PRIVATE = re.compile(r": \[(?:(?:commit )?name|secret)\] .*\(not shown\)$|: \[internal-doc\] ")
 ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "amd64": "x64"}
 
 PASSED_ON = (

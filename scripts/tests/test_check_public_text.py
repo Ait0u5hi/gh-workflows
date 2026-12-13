@@ -130,11 +130,11 @@ class TestRules(unittest.TestCase):
     def test_file_outside_allowlist(self):
         listed = {cpt.FILE_LIST: "README.md\ndocs/*  # pages\n.github/*\n"}
         self.assertEqual(self.run_case(listed), [])
-        f = self.run_case({**listed, "notes/plan.md": "ok\n"})
-        self.assertEqual([x.split(" ")[:2] for x in f], [["notes/plan.md:", "[file]"]], f)
+        f = self.run_case({**listed, "extra/page.md": "ok\n"})
+        self.assertEqual([x.split(" ")[:2] for x in f], [["extra/page.md:", "[file]"]], f)
 
     def test_every_file_is_allowed_without_a_list(self):
-        self.assertEqual(self.run_case({"notes/plan.md": "ok\n"}), [])
+        self.assertEqual(self.run_case({"extra/page.md": "ok\n"}), [])
 
     def test_an_empty_list_is_an_error(self):
         with self.assertRaises(RuntimeError):
@@ -744,6 +744,81 @@ class TestNew(unittest.TestCase):
         f = self.new()
         self.assertEqual(len(f), 1, f)
         self.assertIn("notes.md: [file]", f[0])
+
+
+class TestInternalDoc(unittest.TestCase):
+    """Decision logs, plans, roadmaps, design notes and comparisons are refused; guides pass."""
+
+    def why(self, rel, text="# Title\n\nBody.\n"):
+        return cpt.internal_doc(rel, text.encode())
+
+    def test_internal_names_are_found(self):
+        for rel in ("docs/decisions.md", "docs/roadmap.md", "docs/first-plan.md", "PLAN.md",
+                    "docs/design-notes.md", "docs/Design_Notes.md", "docs/tool-vs-other.md",
+                    "docs/marketplace-research.md", "docs/adr/0001-format.md", "notes/x.md",
+                    "docs/competitive-landscape.md", "HANDOFF.md", "docs/plans/next.rst"):
+            with self.subTest(rel=rel):
+                self.assertTrue(self.why(rel), rel)
+
+    def test_guides_and_code_pass(self):
+        for rel in ("README.md", "CHANGELOG.md", "docs/guide.md", "docs/architecture.md",
+                    "docs/release-notes.md", "docs/publishing.md", "src/plan.rs", "planner.py",
+                    "docs/explanation.md", "docs/planet.md"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(self.why(rel), rel)
+
+    def test_visibility_internal_marks_any_text_file(self):
+        self.assertEqual(self.why("docs/guide.md", "---\nvisibility: internal\n---\n# Guide\n"),
+                         "marked visibility: internal")
+        self.assertTrue(self.why("docs/onboarding.md", "<!-- visibility: internal -->\n# x\n"))
+
+    def test_visibility_public_lets_a_named_document_through(self):
+        self.assertIsNone(self.why("docs/roadmap.md", "<!-- visibility: public -->\n# Roadmap\n"))
+        self.assertIsNone(self.why("docs/adr/0001-x.md", "---\nvisibility: public\n---\n"))
+
+    def test_a_marker_past_line_40_does_not_count(self):
+        self.assertIsNone(self.why("docs/guide.md", "x\n" * 45 + "visibility: internal\n"))
+
+    def test_tree_check_names_the_file(self):
+        r = Repo({**CLEAN, "docs/decisions.md": "# Log\n"})
+        try:
+            f = r.findings()
+        finally:
+            r.close()
+        self.assertTrue(any(x.startswith("docs/decisions.md: [internal-doc]") for x in f), f)
+
+
+class TestInternalDocNew(unittest.TestCase):
+    def setUp(self):
+        self.r = Repo({**CLEAN, "docs/roadmap.md": "# Roadmap\n"})
+        self.addCleanup(self.r.close)
+        self.addCleanup(setattr, cpt, "NAMES_RE", None)
+        with mock.patch.dict(os.environ, {"PRIVATE_NAMES": "zanzibox"}):
+            cpt.load_names(self.r.root)
+
+    def new(self):
+        return cpt.check_new(self.r.root, ["origin/main..HEAD"])
+
+    def test_an_added_document_is_new(self):
+        self.r.commit({"docs/decisions.md": "# Log\n"}, "Add")
+        f = self.new()
+        self.assertEqual(len(f), 1, f)
+        self.assertIn("docs/decisions.md: [internal-doc]", f[0])
+
+    def test_an_edit_of_an_existing_one_does_not_block(self):
+        self.r.commit({"docs/roadmap.md": "# Roadmap\n\nMore.\n"}, "Edit")
+        self.assertEqual(self.new(), [])
+
+    def test_a_rename_to_an_internal_name_is_new(self):
+        git(self.r.root, "mv", "docs/guide.md", "docs/design-notes.md")
+        git(self.r.root, "commit", "-q", "-m", "Move")
+        self.assertEqual(len(self.new()), 1)
+
+    def test_adding_the_marker_is_new(self):
+        self.r.commit({"docs/guide.md": "<!-- visibility: internal -->\nHow to use it.\n"}, "Mark")
+        f = self.new()
+        self.assertEqual(len(f), 1, f)
+        self.assertIn("marked visibility: internal", f[0])
 
 
 if __name__ == "__main__":

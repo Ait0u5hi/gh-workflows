@@ -88,7 +88,9 @@ Existing history is not rewritten to meet these rules; they apply to new commits
 ## 5. Architecture Decision Records
 
 When a change settles a durable question — why this design and not the obvious alternative — write
-an ADR in the repo's `adr/` directory rather than burying the reasoning in a PR description.
+an ADR rather than burying the reasoning in a PR description. In a private repository it goes in
+its `adr/` directory. A public repository holds code and user guides only: its ADRs go to the
+maintainers' private repository, and the public-text check refuses them (rule `internal-doc`).
 
 Write one when the decision is expensive to reverse, when you rejected a reasonable alternative for
 a non-obvious reason, or when the next person will otherwise ask "why on earth is it like this".
