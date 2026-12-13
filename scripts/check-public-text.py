@@ -29,7 +29,8 @@ for insiders. It refuses (exit 1), naming file:line and the rule:
   name        a name from the maintainer's private list (see "Private names"), in text or in a file
               path. The name itself is never printed, and neither is what another rule finds on a line
               that holds one: build logs of a public repository are public;
-  file        a tracked file outside the repository's own file list (see "File list").
+  file        a tracked file outside the repository's own file list (see "File list");
+  internal-doc a document written for the maintainers, not for users (see "Internal documents").
 
 What is checked:
 
@@ -79,6 +80,18 @@ File list. Every file is allowed unless the repository has .github/public-text-f
 per line ("*" also matches "/"), "#" starts a comment. Then a tracked file that matches no line is a
 finding. The list is read from the same place as the files: the working tree, the index or the commit.
 An empty list is an error (exit 2).
+
+Internal documents. Code and guides for users are public; decision logs and records (ADRs), plans,
+roadmaps, design notes, comparisons with other tools, market or peer research, handoffs and
+retrospectives are not, and belong in a private repository. A document is a file whose suffix is in
+DOC_SUFFIXES. One is internal when a word of its name (split at "-", "_", "." and spaces, any letter
+case) is in INTERNAL_WORDS, when two words of it are a pair in INTERNAL_PAIRS ("design notes"), when
+a folder on its path is in INTERNAL_DIRS ("docs/adr/0001-x.md"), or, for any text file whatever its
+name, when one of its first 40 lines is "visibility: internal" (front matter, or inside an HTML
+comment). A document meant for the public that only has such a name says so: one of its first 40
+lines is "visibility: public" (in Markdown: <!-- visibility: public -->). The finding names the
+reason. In --new mode a file is a finding only where the commit makes it internal: added, renamed
+to such a name, or given the marker; a file that already was one does not block.
 
 To let one line through, end it with the marker `public-text: allow` (in Markdown, inside an HTML
 comment: <!-- public-text: allow -->). The marker lets exactly that line through, never the next. It
@@ -149,6 +162,20 @@ LINK_RE = re.compile(r"\[([^\[\]]{0,1000})\](?:\([^)]{0,1000}\)|\[[^\[\]]{0,1000
 TAG_RE = re.compile(r"</?[A-Za-z][^<>]*>")
 # A comment or quote marker at the start of a line: #, //, --, ;, a block-comment *, > (nested).
 PREFIX_RE = re.compile(r"^\s*(?:#+|//+|--|;+|\*+(?!\*)|>(?:\s*>)*)[ \t]?")
+
+# Internal documents (see "Internal documents" above).
+DOC_SUFFIXES = {".md", ".mdx", ".markdown", ".txt", ".rst", ".adoc", ".org", ".docx", ".odt", ".pdf"}
+INTERNAL_WORDS = {
+    "decision", "decisions", "adr", "adrs", "roadmap", "roadmaps", "plan", "plans", "planning",
+    "comparison", "comparisons", "compare", "vs", "versus", "competitive", "competitor", "competitors",
+    "alternatives", "market", "marketplace", "survey", "landscape", "peers", "handoff", "handoffs",
+    "retro", "retrospective", "postmortem", "brainstorm", "backlog", "todo", "internal",
+}
+INTERNAL_PAIRS = {("design", "notes"), ("design", "note"), ("meeting", "notes"), ("session", "notes"),
+                  ("working", "notes"), ("research", "notes"), ("design", "doc"), ("design", "docs")}
+INTERNAL_DIRS = {"adr", "adrs", "decisions", "plans", "planning", "roadmap", "design-notes", "research",
+                 "handoffs", "internal", "notes", "rfcs-internal"}
+VISIBILITY_RE = re.compile(r"(?im)^\s*(?:<!--\s*|#\s*|//\s*)?visibility\s*:\s*[\"']?(internal|public)\b")
 
 
 def load_names(root):
@@ -337,6 +364,34 @@ def outside(globs, rel):
     return globs is not None and not any(fnmatch.fnmatchcase(rel, g) for g in globs)
 
 
+def internal_doc(rel, data):
+    """Why the file is an internal document, or None (see "Internal documents")."""
+    text = None if data is None else decode(data)
+    head = "\n".join(text.splitlines()[:40]) if text is not None else ""
+    marks = {m.lower() for m in VISIBILITY_RE.findall(head)}
+    if "internal" in marks:
+        return "marked visibility: internal"
+    path = pathlib.PurePosixPath(rel)
+    if path.suffix.lower() not in DOC_SUFFIXES or "public" in marks:
+        return None
+    for folder in path.parts[:-1]:
+        if folder.lower() in INTERNAL_DIRS:
+            return f"in a folder named {folder}"
+    words = [w for w in re.split(r"[-_. ]+", path.stem.lower()) if w]
+    for w in words:
+        if w in INTERNAL_WORDS:
+            return f"its name has the word {w}"
+    for pair in zip(words, words[1:]):
+        if pair in INTERNAL_PAIRS:
+            return f"its name has the words {' '.join(pair)}"
+    return None
+
+
+def internal_finding(where, why):
+    return (f"{where}: [internal-doc] {why}: a document for maintainers goes in a private repository; "
+            "if it is for users, put `visibility: public` in its first lines")
+
+
 def git_env():
     """A local `git replace` must not hide what a push sends."""
     return {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
@@ -469,6 +524,9 @@ def files_findings(files, globs):
             continue
         if outside(globs, rel):
             findings.append(f"{printable(rel)}: [file] not in {FILE_LIST}")
+        why = internal_doc(rel, data)
+        if why:
+            findings.append(internal_finding(printable(rel), why))
         findings += [f"{printable(rel)}:{f.line}: [{f.rule}] {f.shown}" for f in scan_file(rel, data)]
     return findings
 
@@ -535,6 +593,10 @@ def check_new(root, revs):
                 if mode == GITLINK:
                     continue
                 data = objects.read(blob)
+                why = internal_doc(rel, data)
+                if why and not any(old_mode != GITLINK and internal_doc(old_rel, objects.read(old_blob))
+                                   for old_rel, old_mode, old_blob in olds):
+                    findings.append(internal_finding(where, why))
                 found = scan_file(rel, data)
                 if not found:
                     continue
