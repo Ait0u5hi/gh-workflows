@@ -1,48 +1,48 @@
-## What does this PR do?
+<!--
+Title: a Conventional Commit, imperative, 72 characters or fewer.
+  type(scope): what changes        e.g.  fix(render-lint): skip pseudos that never render
+  types: feat fix docs style refactor perf test build ci chore revert
+The title becomes the squash commit subject. This body stays on GitHub and is not copied into git history.
 
-<!-- What problem does it solve, and why is this the right approach? -->
+Keep out of every field: links to chat or agent sessions, machine names, home paths,
+private IPs, secrets. Delete a section that does not apply rather than writing "N/A".
+-->
 
-## Type of change
+Closes #
+<!-- or Refs #. Private repos only: add the work card id on its own line, e.g. Card: dw-colour-gates -->
 
-- [ ] 🐛 Bug fix (non-breaking)
-- [ ] ✨ New feature (non-breaking)
-- [ ] 💥 Breaking change
-- [ ] 🔒 Security fix
-- [ ] 📝 Documentation
-- [ ] ♻️ Refactor (no behavior change)
+## Why
 
-## Changes made
+<!-- The problem in one to three sentences, in your own words. -->
 
-<!-- Specific changes, with file paths. -->
+## What changes
+
+<!-- The change by file or area. Reviewers read the diff; this is the map. -->
 
 -
 
 ## Evidence
 
-<!--
-The most useful thing you can put in this PR. Give a reviewer something they can RE-RUN in one
-line and see for themselves - a command and its output, an exact file:line, a paste-able script.
-"I tested it" is a claim; a command a reviewer can run is evidence.
--->
+<!-- What a reviewer can re-run and see for themselves: the command and its output,
+an exact file:line, a screenshot for UI. "I tested it" is a claim, not evidence.
+Card PRs: list the card's acceptance criteria here as ticked boxes, each with its evidence. -->
 
 ```
-$ <command>
-<output>
+$ 
 ```
 
-## How this was verified
+## Not verified
 
-- [ ] The repo's full verification passes (`make validate` / `make ci` — not just a type check)
-- [ ] **Red before green** — for a bug fix, the new test FAILS without the fix and passes with it
-- [ ] Assertions can actually fail for the reason they name (no bare `x in text` presence checks)
+<!-- What could not be run here, and why. Write "Nothing" when everything ran. -->
+
+## AI assistance
+
+<!-- One line: "None", or the tool and what it did. No session links, transcripts or model versions.
+e.g.  Claude Code wrote the code and tests; I reviewed the diff and re-ran the evidence above. -->
 
 ## Checklist
 
-- [ ] Conventional Commit PR title (`fix(scope): …`)
-- [ ] Searched existing issues and PRs (open *and* closed) for duplicates
-- [ ] One concern only — no unrelated commits
-- [ ] Third-party Actions pinned by commit SHA with a version comment
-- [ ] No unguarded Windows footguns in Python (or marked `# windows-footgun: ok`)
-- [ ] No secrets, absolute home paths, or internal IPs — including in docs and fixtures
-- [ ] Commit email mapped under `contributors/emails/` (`scripts/add_contributor.py`)
-- [ ] Durable decision? An ADR is added or updated under `adr/`
+- [ ] One concern; the title is a Conventional Commit
+- [ ] A bug fix has a test that failed before the fix and passes after
+- [ ] No secrets, private names, home paths, private IPs or chat links anywhere in the PR
+- [ ] A durable decision is recorded in `adr/`

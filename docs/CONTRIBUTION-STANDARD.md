@@ -39,9 +39,15 @@ source too, not just issues.
 
 ## 3. Ground rules
 
-1. **Conventional Commits.** `fix(scope):`, `feat(scope):`, `docs(scope):`, `ci(scope):`, … The PR
-   title must also be a Conventional Commit — it becomes the squashed commit subject, and it is
-   checked (see §7).
+1. **Conventional Commits.** `type(scope): summary` for every commit subject and PR title.
+   - Types: `feat fix docs style refactor perf test build ci chore revert`.
+   - Imperative mood ("add", not "added"), no closing period, 72 characters or fewer.
+   - The scope is the area touched (`render-lint`, `tokens`, `ci`), never the repository name, and
+     no card id or other suffix goes in the title.
+   - `!` after the type or scope marks a breaking change: `feat(tokens)!: rename muted to subtle`.
+   - The body (optional, after one blank line) says why the change was needed, wrapped at 72
+     columns. Reference issues as `Refs #12`; `Closes #12` goes in the PR body, not in commits.
+   The PR title becomes the squashed commit subject, and it is checked (see §7).
 2. **One concern per PR.** No unrelated commits riding along. A drive-by cleanup in a bug-fix PR
    makes the bug fix harder to review and harder to revert.
 3. **Pin third-party GitHub Actions by commit SHA**, with a `# vX.Y.Z` comment. A moving tag is a
@@ -63,8 +69,21 @@ python3 scripts/add_contributor.py <your-git-email> <your-github-login>
 
 Bot emails (`github-actions`, `dependabot`, `+…@users.noreply.github.com`) resolve automatically.
 
-**Credit the human first.** The person who made the decisions is the commit author. An AI assistant
-is a co-author at most, never the author.
+**Credit the human first.** The person who made the decisions is the commit author, with their
+GitHub noreply address as the commit email. An AI tool is never the author or a co-author.
+
+**Trailers.** Only these, in the last paragraph of the message:
+
+- `Assisted-by: Claude Code` when an AI tool wrote or substantially changed the commit. The tool
+  name only: no model name, no version, no link.
+- `Co-authored-by: Name <login@users.noreply.github.com>` for a human who co-wrote it.
+- `Signed-off-by:` only where a repository requires a DCO, and only by a human.
+
+**Never in a commit message:** links to chat or agent sessions (`claude.ai/...`, session ids),
+`Claude-Session:` or `Copilot-Session:` trailers, `Co-authored-by:` naming an AI, machine names, home
+paths, private IPs, private repository names, secrets, or `@mentions`.
+
+Existing history is not rewritten to meet these rules; they apply to new commits.
 
 ## 5. Architecture Decision Records
 
@@ -104,6 +123,28 @@ than none.
 speeds up review: a claim plus the one-line command that checks it — an exact `file:line`, a
 paste-able script, the actual command output. "I tested it" is not evidence; a command a reviewer
 can run and see the same result is.
+
+**The template.** Every PR body uses the shared template: **Why**, **What changes**, **Evidence**,
+**Not verified**, **AI assistance**, **Checklist**. The account default lives in the public
+`Ait0u5hi/.github` repository; `templates/PULL_REQUEST_TEMPLATE.md` here is the same text for repos
+that keep their own copy. Card PRs tick their acceptance criteria under Evidence.
+
+**AI disclosure** lives in the PR, not in history: one plain line under `## AI assistance` (the tool
+and what it did, or "None"), plus the `source:agent` or `source:human` label. No session links,
+transcripts or model versions anywhere in the PR title, body or comments. An agent that opens a PR
+leaves out any attribution footer; the `agent-footer` check strips one that slips through.
+
+**Merging.** Squash, with the commit title set to the PR title and the message set to the commit
+messages, so the PR body never enters git history. Delete the branch after merge. Apply once per
+repo:
+
+```sh
+gh api -X PATCH repos/OWNER/REPO \
+  -F allow_squash_merge=true \
+  -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=COMMIT_MESSAGES \
+  -f merge_commit_title=PR_TITLE -f merge_commit_message=PR_TITLE \
+  -F delete_branch_on_merge=true
+```
 
 **What must be green:** the `pr-governance` checks (attribution, cross-platform lint, required repo
 docs, PR title, documented commands).
