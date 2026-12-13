@@ -6,6 +6,17 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 
 ## [Unreleased]
 
+### Changed
+- `docs/CONTRIBUTION-STANDARD.md` §3, §4, §7: one commit and PR format.
+  Conventional titles with no repo scope or card suffix; `Assisted-by: Claude
+  Code` is the only AI trailer (an AI is no longer a co-author); no session
+  links in commits or PRs; AI use disclosed in the PR body and label; squash
+  with `PR_TITLE` + `COMMIT_MESSAGES`. Existing history is not rewritten.
+- `templates/PULL_REQUEST_TEMPLATE.md` and this repo's own template: the
+  shared six-section template (Why, What changes, Evidence, Not verified, AI
+  assistance, Checklist), also served as the account default from the public
+  `.github` repository.
+
 ### Added
 - `reusable-auto-merge.yml` / `actions/auto-merge` (template
   `templates/auto-merge.yml`, script `scripts/auto-merge-gate.py`): merges a
