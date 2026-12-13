@@ -8,8 +8,7 @@
 name: Windows footgun scan
 description: Diff changed Python files against a base ref and scan them for Windows/cross-platform footguns.
 
-# Marketplace metadata (see docs/marketplace-research.md): harmless while the
-# action is referenced by path.
+# Marketplace metadata: harmless while the action is referenced by path.
 branding:
   icon: alert-triangle
   color: orange

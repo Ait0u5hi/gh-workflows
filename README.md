@@ -298,29 +298,16 @@ pin now covers everything the workflow runs.
   [`CHANGELOG.md`](CHANGELOG.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 - [`docs/CONTRIBUTION-STANDARD.md`](docs/CONTRIBUTION-STANDARD.md) — the shared
   contribution standard the governance checks enforce
-- [`docs/org-migration.md`](docs/org-migration.md) — moving to a GitHub
-  Organization and the native workflow-template picker
-- [`docs/marketplace-research.md`](docs/marketplace-research.md) — why this
-  library isn't listed on the GitHub Marketplace
 
-## Design notes
-
-Derived from an internal CI pilot (validated 2026-07-07/08) plus selective
-adoption from [`actions/starter-workflows`](https://github.com/actions/starter-workflows):
-the Node CI shape comes from `ci/node.js.yml`; the Python starters
-(flake8-based) were rejected in favor of the already-hardened ruff setup;
-super-linter runs weekly instead of per-PR; zizmor was adopted into meta-lint
-as the one super-linter component the targeted setup lacked.
+## How it is built
 
 Third-party actions are kept to a minimum: where a tool ships a release binary,
 the reusables download it at a pinned version and verify its SHA-256 instead of
 running a third-party action (lychee, git-cliff, ripgrep, golangci-lint).
 
 Distribution is copy-a-stub + reusable `workflow_call` (works on a personal
-account). GitHub's native *New workflow* template picker is Organization-only;
-if Ait0u5hi ever becomes an org, [`docs/org-migration.md`](docs/org-migration.md)
-documents the `workflow-templates/` layout (in the org's `.github` repo) to
-surface these as workflow templates. Reference:
+account). GitHub's native *New workflow* template picker is Organization-only,
+so these are not offered there. Reference:
 [GitHub Actions quickstart](https://docs.github.com/en/actions/get-started/quickstart),
 [using workflow templates](https://docs.github.com/en/actions/how-tos/write-workflows/use-workflow-templates).
 
