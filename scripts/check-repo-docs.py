@@ -35,7 +35,6 @@ REQUIRED = {
 
 ADVISORY = {
     ".github/ISSUE_TEMPLATE": "issue templates make reports actionable",
-    "adr/": "durable decisions are worth recording",
 }
 
 
