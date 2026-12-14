@@ -13,7 +13,8 @@ informed: {everyone kept up to date, with one-way communication}
 ---
 
 <!-- Based on the MADR 4.0.0 template, https://github.com/adr/madr/tree/4.0.0 (licence: MIT OR CC0-1.0).
-     Added here: the revisit-by field, a required Confirmation section and the Adoption trigger section.
+     Added here: the revisit-by and visibility fields, a required Confirmation section and the Adoption
+     trigger section.
      Check a record with: python3 scripts/check-adr.py adr/NNNN-title.md -->
 
 # {short title, representative of solved problem and found solution}

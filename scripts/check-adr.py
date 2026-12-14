@@ -104,7 +104,7 @@ def check_file(path: Path) -> list[str]:
         for key in DATE_FIELDS:
             if fm.get(key) and not DATE.match(fm[key]):
                 findings.append(f"{path}: bad-date: {key} is {fm[key]!r}, expected YYYY-MM-DD")
-        vis = fm.get("visibility")
+        vis = re.sub(r"\s+#.*$", "", fm.get("visibility") or "").strip("\"' ")
         if vis and vis.lower() not in VISIBILITIES:
             findings.append(f"{path}: bad-visibility: visibility is {vis!r}, expected internal or public")
         m = SUPERSEDED.match(fm.get("status", ""))

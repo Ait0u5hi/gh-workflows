@@ -5,6 +5,7 @@ Each test runs the script as its own process, so a tree without the script fails
 assertion rather than one import error for the whole file. Every check must be able to FAIL for the reason it
 names: each required field and section is removed on its own and must produce its own finding.
 """
+import importlib.util
 import re
 import subprocess
 import sys
@@ -134,6 +135,8 @@ class CheckAdr(unittest.TestCase):
             with self.subTest(value=good):
                 rc, out = self.check(GOOD.replace("visibility: internal", f"visibility: {good}"))
                 self.assertEqual(rc, 0, out)
+        rc, out = self.check(GOOD.replace("visibility: internal", "visibility: public  # for users"))
+        self.assertEqual(rc, 0, out)
         rc, out = self.check(GOOD.replace("visibility: internal", "visibility: secret"))
         self.assertEqual(rc, 1, out)
         self.assertIn("bad-visibility", out)
@@ -143,7 +146,10 @@ class CheckAdr(unittest.TestCase):
         # read as visibility: internal or public to the public-text check until someone fills it in.
         text = TEMPLATE.read_text() if TEMPLATE.is_file() else ""
         self.assertIn("visibility: {internal | public}", text)
-        marker = re.compile(r"(?im)^\s*(?:<!--\s*|#\s*|//\s*)?visibility\s*:\s*[\"']?(internal|public)\b")
+        spec = importlib.util.spec_from_file_location("cpt", ROOT / "scripts" / "check-public-text.py")
+        cpt = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cpt)
+        marker = cpt.VISIBILITY_RE
         self.assertEqual(marker.findall("\n".join(text.splitlines()[:40])), [])
 
     def test_superseded_by_must_name_an_existing_record(self):
