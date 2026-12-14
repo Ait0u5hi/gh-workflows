@@ -6,7 +6,9 @@ required Confirmation section; templates/adr-template.md).
     python3 scripts/check-adr.py --deleted-from origin/main [files]
 
 For each file given:
-  - front matter (between --- lines at the top) holds status, date and revisit-by; both dates are YYYY-MM-DD;
+  - front matter (between --- lines at the top) holds status, date, revisit-by and visibility; both dates are
+    YYYY-MM-DD; visibility is "internal" (the record stays in a private repository) or "public" (a record
+    written for users and contributors, which the public-text check then lets into a public repository);
   - sections "Context and Problem Statement", "Considered Options", "Decision Outcome", "Consequences" and
     "Confirmation" are present (any heading level) and hold text other than comments;
   - "Considered Options" lists two or more options;
@@ -30,7 +32,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-REQUIRED_FIELDS = ("status", "date", "revisit-by")
+REQUIRED_FIELDS = ("status", "date", "revisit-by", "visibility")
+VISIBILITIES = ("internal", "public")
 DATE_FIELDS = ("date", "revisit-by")
 REQUIRED_SECTIONS = ("Context and Problem Statement", "Considered Options", "Decision Outcome",
                      "Consequences", "Confirmation")
@@ -101,6 +104,9 @@ def check_file(path: Path) -> list[str]:
         for key in DATE_FIELDS:
             if fm.get(key) and not DATE.match(fm[key]):
                 findings.append(f"{path}: bad-date: {key} is {fm[key]!r}, expected YYYY-MM-DD")
+        vis = re.sub(r"\s+#.*$", "", fm.get("visibility") or "").strip("\"' ")
+        if vis and vis.lower() not in VISIBILITIES:
+            findings.append(f"{path}: bad-visibility: visibility is {vis!r}, expected internal or public")
         m = SUPERSEDED.match(fm.get("status", ""))
         if m and not superseded_target_exists(m.group(1), path):
             findings.append(f"{path}: superseded-target-missing: {m.group(1)!r} names no record in {path.parent}")

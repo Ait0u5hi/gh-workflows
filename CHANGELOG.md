@@ -16,6 +16,11 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   shared six-section template (Why, What changes, Evidence, Not verified, AI
   assistance, Checklist), also served as the account default from the public
   `.github` repository.
+- ADRs say who they are for: `visibility: internal` or `visibility: public` in
+  the front matter of `templates/adr-template.md`, required by
+  `scripts/check-adr.py` (`missing-field`, `bad-visibility`). A public record
+  may sit in a public repository's `adr/` directory; an internal one stays
+  private. `docs/CONTRIBUTION-STANDARD.md` §5 says what each may hold.
 
 ### Added
 - `scripts/check-public-text.py`: rule `internal-doc`. A decision log or ADR,
