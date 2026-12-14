@@ -1,8 +1,12 @@
 ---
-# Required: status, date, revisit-by. The others are optional; remove any you do not use.
+# Required: status, date, revisit-by, visibility. The others are optional; remove any you do not use.
 status: "{proposed | rejected | accepted | deprecated | superseded by ADR-0123}"
 date: {YYYY-MM-DD when the decision was last updated}
 revisit-by: {YYYY-MM-DD by which this decision is looked at again}
+# internal: kept in a private repository (the default when unsure). public: written for users and
+# contributors; only then may the record sit in a public repository. Peer and market comparisons,
+# plans and cost reasoning stay in an internal record, which a public one may not link to.
+visibility: {internal | public}
 decision-makers: {everyone involved in the decision}
 consulted: {everyone whose opinions are sought, with two-way communication}
 informed: {everyone kept up to date, with one-way communication}

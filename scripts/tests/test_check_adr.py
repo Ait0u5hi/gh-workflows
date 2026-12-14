@@ -21,6 +21,7 @@ status: accepted
 date: 2026-12-12
 decision-makers: the maintainers
 revisit-by: 2027-06-12
+VISIBILITY_LINE
 ---
 
 # Use one ADR format
@@ -49,7 +50,7 @@ check-adr.py runs over every new or edited record.
 ## Adoption trigger
 
 Adopted now.
-"""
+""".replace("VISIBILITY_LINE", "visibility" + ": internal")  # built, so this file is not itself marked
 
 
 def run(*args, cwd=None):
@@ -81,6 +82,7 @@ class CheckAdr(unittest.TestCase):
         filled = re.sub(r"^status:.*$", "status: proposed", filled, flags=re.M)
         filled = re.sub(r"^date:.*$", "date: 2026-12-12", filled, flags=re.M)
         filled = re.sub(r"^revisit-by:.*$", "revisit-by: 2027-12-12", filled, flags=re.M)
+        filled = re.sub(r"^visibility:.*$", "visibility: public", filled, flags=re.M)
         rc, out = self.check(filled)
         self.assertEqual(rc, 0, out)
 
@@ -91,7 +93,7 @@ class CheckAdr(unittest.TestCase):
         self.assertIn("4.0.0", text)
 
     def test_each_missing_front_matter_field_is_named(self):
-        for key in ("status", "date", "revisit-by"):
+        for key in ("status", "date", "revisit-by", "visibility"):
             with self.subTest(key=key):
                 text = re.sub(rf"^{key}:.*\n", "", GOOD, flags=re.M)
                 rc, out = self.check(text)
@@ -126,6 +128,23 @@ class CheckAdr(unittest.TestCase):
                 rc, out = self.check(text)
                 self.assertEqual(rc, 1, out)
                 self.assertIn(f"bad-date: {key}", out)
+
+    def test_visibility_must_be_internal_or_public(self):
+        for good in ("internal", "public"):
+            with self.subTest(value=good):
+                rc, out = self.check(GOOD.replace("visibility: internal", f"visibility: {good}"))
+                self.assertEqual(rc, 0, out)
+        rc, out = self.check(GOOD.replace("visibility: internal", "visibility: secret"))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("bad-visibility", out)
+
+    def test_template_placeholder_is_not_a_visibility_marker(self):
+        # The template is copied into public and private repositories alike: its own front matter must not
+        # read as visibility: internal or public to the public-text check until someone fills it in.
+        text = TEMPLATE.read_text() if TEMPLATE.is_file() else ""
+        self.assertIn("visibility: {internal | public}", text)
+        marker = re.compile(r"(?im)^\s*(?:<!--\s*|#\s*|//\s*)?visibility\s*:\s*[\"']?(internal|public)\b")
+        self.assertEqual(marker.findall("\n".join(text.splitlines()[:40])), [])
 
     def test_superseded_by_must_name_an_existing_record(self):
         text = GOOD.replace("status: accepted", "status: superseded by ADR-0009")

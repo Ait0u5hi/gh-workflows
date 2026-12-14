@@ -88,9 +88,18 @@ Existing history is not rewritten to meet these rules; they apply to new commits
 ## 5. Architecture Decision Records
 
 When a change settles a durable question — why this design and not the obvious alternative — write
-an ADR rather than burying the reasoning in a PR description. In a private repository it goes in
-its `adr/` directory. A public repository holds code and user guides only: its ADRs go to the
-maintainers' private repository, and the public-text check refuses them (rule `internal-doc`).
+an ADR rather than burying the reasoning in a PR description. Every record says who it is for in its
+front matter, `visibility: internal` or `visibility: public`:
+
+- **internal** (the default when unsure): the record lives in a private repository's `adr/`
+  directory. In a public repository the public-text check refuses it (rule `internal-doc`), as it
+  refuses any new file in an `adr/` directory or with `adr` or `decision` in its name.
+- **public**: a record written for users and contributors, which may sit in the public repository's
+  `adr/` directory; the check lets it through on that line alone. It states the decision, the options
+  in plain terms and what follows for someone using or changing the code. Comparisons with named
+  tools or peers, market research, plans and cost reasoning stay in an internal record in the private
+  repository, and the public record does not link to it. Every other public-text rule (private names,
+  paths, internal phrasing) still applies to it.
 
 Write one when the decision is expensive to reverse, when you rejected a reasonable alternative for
 a non-obvious reason, or when the next person will otherwise ask "why on earth is it like this".
@@ -99,15 +108,15 @@ When a decision replaces an earlier one, retire the old one in the same PR: mark
 have the new one name what it supersedes. A decision record that quietly stops being true is worse
 than none.
 
-**Format (since 2026-12): [MADR 4.0.0](https://github.com/adr/madr/tree/4.0.0)** with two additions:
-a `revisit-by` date in the front matter, and an `Adoption trigger` section that names the event which
+**Format (since 2026-12): [MADR 4.0.0](https://github.com/adr/madr/tree/4.0.0)** with three additions:
+`revisit-by` and `visibility` fields in the front matter, and an `Adoption trigger` section that names the event which
 would reopen a deferred or rejected option. MADR's `Confirmation` section (how compliance is checked)
 is required, not optional. Start from [`templates/adr-template.md`](../templates/adr-template.md).
 
-`python3 scripts/check-adr.py <files>` checks the front matter (`status`, `date`, `revisit-by`), the
-required sections and that at least two options were considered; `--deleted-from <base>` also refuses
-a record deleted from an `adr/` directory. A superseded record is kept with status
-`superseded by ADR-NNNN`, never deleted.
+`python3 scripts/check-adr.py <files>` checks the front matter (`status`, `date`, `revisit-by`,
+`visibility`), the required sections and that at least two options were considered;
+`--deleted-from <base>` also refuses a record deleted from an `adr/` directory. A superseded record
+is kept with status `superseded by ADR-NNNN`, never deleted.
 
 Records written before this format keep their shape. Use the template for every new record, and move
 a record to it when you edit it for any other reason.
