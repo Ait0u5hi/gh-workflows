@@ -33,8 +33,9 @@ on:
       forbidden_words:
         description: >-
           The same as the forbidden-words input, as a secret, so the words stay
-          out of a public run log. Both are used when both are given. Empty on
-          pull requests from forks, which get no secrets.
+          out of a public run log. Both are used when both are given. Words are
+          separated by '|' or a new line. Empty on pull requests from forks and
+          from Dependabot, which get no Actions secrets.
         required: false
 
 permissions:
@@ -83,8 +84,11 @@ jobs:
                   problems.append(f"missing section '## {name.strip()}' (use the PR template)")
           if re.search(r"claude\.ai/", body, re.I):
               problems.append("a claude.ai link (chat and session links stay out of PRs)")
-          words = "|".join(os.environ.get(k, "") for k in ("FORBIDDEN", "FORBIDDEN_SECRET"))
-          for word in filter(None, (w.strip() for w in words.split("|"))):
+          # One list from the input and the secret; '|' or a new line between words.
+          words = [w.strip() for k in ("FORBIDDEN", "FORBIDDEN_SECRET")
+                   for w in re.split(r"[|\r\n]", os.environ.get(k, ""))]
+          words = [w for w in words if w]
+          for word in words:
               pat = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
               for where, text in (("title", title), ("body", body)):
                   if pat.search(text):
@@ -94,5 +98,7 @@ jobs:
           if problems:
               print(f"{len(problems)} problem(s); see docs/CONTRIBUTION-STANDARD.md section 7 in Ait0u5hi/gh-workflows")
               sys.exit(1)
+          if not words:
+              print("No forbidden words given (none passed, or a fork or Dependabot run without secrets): sections and links checked only")
           print("PR body follows the format")
           PY

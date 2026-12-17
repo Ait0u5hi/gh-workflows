@@ -30,8 +30,9 @@ def script():
     return run[start:run.index("\nPY\n", start)]
 
 
-def check(body, title="feat(x): y", forbidden=""):
-    env = {**os.environ, "SECTIONS": SECTIONS, "FORBIDDEN": forbidden, "PYTHONIOENCODING": "utf-8"}
+def check(body, title="feat(x): y", forbidden="", secret=""):
+    env = {**os.environ, "SECTIONS": SECTIONS, "FORBIDDEN": forbidden, "FORBIDDEN_SECRET": secret,
+           "PYTHONIOENCODING": "utf-8"}
     r = subprocess.run([sys.executable, "-I", "-c", script()], input=json.dumps({"title": title, "body": body}),
                        capture_output=True, text=True, env=env)
     return r.returncode, r.stdout
@@ -71,3 +72,32 @@ class PrBody(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ForbiddenWordsSecret(unittest.TestCase):
+    """The words may come as a secret, so a public repo's run log does not print them."""
+
+    def test_the_step_reads_the_secret(self):
+        wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        step = next(s for s in wf["jobs"]["check"]["steps"] if s.get("id") == "check")
+        self.assertEqual(step["env"]["FORBIDDEN_SECRET"], "${{ secrets.forbidden_words }}")
+        self.assertFalse(wf[True]["workflow_call"]["secrets"]["forbidden_words"]["required"])
+
+    def test_refuses_a_word_given_only_as_the_secret(self):
+        code, out = check(GOOD, title="fix(x): hi Zelda", secret="Zelda")
+        self.assertEqual(code, 1)
+        self.assertIn("a forbidden word in the title", out)
+
+    def test_refuses_a_word_given_only_as_the_input(self):
+        self.assertEqual(check(GOOD, title="fix(x): hi Zelda", forbidden="Zelda")[0], 1)
+
+    def test_uses_both_when_both_are_given(self):
+        self.assertEqual(check(GOOD + "Link\n", forbidden="Zelda", secret="Link")[0], 1)
+        self.assertEqual(check(GOOD, title="fix(x): Zelda", forbidden="Zelda", secret="Link")[0], 1)
+
+    def test_one_word_per_line_works_too(self):
+        self.assertEqual(check(GOOD, title="fix(x): hi Link", secret="Zelda\nLink\n")[0], 1)
+
+    def test_says_when_no_words_were_given(self):
+        code, out = check(GOOD)
+        self.assertEqual(code, 0)
+        self.assertIn("No forbidden words given", out)

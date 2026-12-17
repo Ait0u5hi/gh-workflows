@@ -27,7 +27,8 @@ jobs:
     needs: agent-footer
     # Runs when agent-footer is skipped too (it skips pull requests from forks);
     # without a status function a skipped need would skip this check.
-    if: ${{ !cancelled() }}
+    # Dependabot writes its own bodies, without the template's sections.
+    if: ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' }}
     permissions:
       contents: read
       pull-requests: read
