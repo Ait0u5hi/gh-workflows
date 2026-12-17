@@ -1,0 +1,88 @@
+# Reusable: refuse a pull request body that does not follow the PR format in
+# docs/CONTRIBUTION-STANDARD.md §7: every section heading of the shared
+# template present (Why, What changes, Evidence, Not verified, AI assistance,
+# Checklist), no claude.ai links, and none of the caller's forbidden words
+# (for example a person's name that belongs in no PR text).
+#
+# Run it after reusable-agent-footer.yml (`needs:`), so the footer that job
+# removes is already gone: this job reads the body live from the API, not from
+# the event, which still holds the body as first written. Callers: see
+# templates/pr-body.yml.
+name: Reusable PR Body
+
+on:
+  workflow_call:
+    inputs:
+      sections:
+        description: Pipe-separated `## ` headings the body must contain.
+        type: string
+        default: Why|What changes|Evidence|Not verified|AI assistance|Checklist
+      forbidden-words:
+        description: >-
+          Pipe-separated words refused anywhere in the title or body, matched
+          whole-word and case-insensitive. Pass names from the calling repo;
+          keep them out of this public file.
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label (set to a self-hosted label to move off GitHub-hosted)
+        type: string
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: PR body format
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Read the live title and body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$API/repos/$REPO/pulls/$NUMBER" > "$RUNNER_TEMP/pr.json"
+      - name: Check the format
+        id: check
+        env:
+          SECTIONS: ${{ inputs.sections }}
+          FORBIDDEN: ${{ inputs.forbidden-words }}
+        run: |
+          set -euo pipefail
+          python3 -I /dev/fd/3 3<<'PY' < "$RUNNER_TEMP/pr.json"
+          import json
+          import os
+          import re
+          import sys
+
+          pr = json.load(sys.stdin)
+          title = pr.get("title") or ""
+          body = pr.get("body") or ""
+          problems = []
+          headings = {m.strip().lower() for m in re.findall(r"(?m)^##[ \t]+(.+?)[ \t]*$", body)}
+          for name in filter(None, os.environ.get("SECTIONS", "").split("|")):
+              if name.strip().lower() not in headings:
+                  problems.append(f"missing section '## {name.strip()}' (use the PR template)")
+          if re.search(r"claude\.ai/", body, re.I):
+              problems.append("a claude.ai link (chat and session links stay out of PRs)")
+          for word in filter(None, (w.strip() for w in os.environ.get("FORBIDDEN", "").split("|"))):
+              pat = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
+              for where, text in (("title", title), ("body", body)):
+                  if pat.search(text):
+                      problems.append(f"a forbidden word in the {where}")
+          for p in problems:
+              print(f"::error title=PR body format::{p}")
+          if problems:
+              print(f"{len(problems)} problem(s); see docs/CONTRIBUTION-STANDARD.md section 7 in Ait0u5hi/gh-workflows")
+              sys.exit(1)
+          print("PR body follows the format")
+          PY

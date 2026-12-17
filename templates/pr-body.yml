@@ -1,0 +1,34 @@
+# Copy to .github/workflows/pr-format.yml together with the template in
+# templates/PULL_REQUEST_TEMPLATE.md. Strips the agent footer first, then
+# refuses a body without the template's sections, with a claude.ai link, or
+# with a forbidden word, and checks the title.
+name: PR Format
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-format-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-pr-title.yml@v2
+  agent-footer:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-agent-footer.yml@v2
+  pr-body:
+    needs: agent-footer
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-pr-body.yml@v2
+    # with:
+    #   forbidden-words: "Firstname|Lastname"   # names that belong in no PR
+    #   runs-on: self-hosted                    # private repos on our runners

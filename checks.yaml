@@ -261,6 +261,21 @@ checks:
       script: null
     note: Needs pull-requests write in the caller; PRs from forks are skipped.
 
+  - id: pr-body
+    title: PR body format
+    refuses: >-
+      A PR body missing a section of the shared template (Why, What changes,
+      Evidence, Not verified, AI assistance, Checklist), one with a claude.ai
+      link, or a title or body with a word the caller forbids
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-pr-body.yml
+      pre_commit_id: null
+      script: null
+    note: Run it with needs agent-footer; it reads the body live, after the strip.
+
   - id: gitleaks
     title: Secret scan
     refuses: >-
