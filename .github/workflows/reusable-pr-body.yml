@@ -20,14 +20,23 @@ on:
       forbidden-words:
         description: >-
           Pipe-separated words refused anywhere in the title or body, matched
-          whole-word and case-insensitive. Pass names from the calling repo;
-          keep them out of this public file.
+          whole-word and case-insensitive. An input is printed in the run log:
+          use it only where the log is private. A public repo passes the words
+          as the forbidden_words secret instead.
         type: string
         default: ''
       runs-on:
         description: Runner label (set to a self-hosted label to move off GitHub-hosted)
         type: string
         default: ubuntu-latest
+    secrets:
+      forbidden_words:
+        description: >-
+          The same as the forbidden-words input, as a secret, so the words stay
+          out of a public run log. Both are used when both are given. Words are
+          separated by '|' or a new line. Empty on pull requests from forks and
+          from Dependabot, which get no Actions secrets.
+        required: false
 
 permissions:
   contents: read
@@ -56,6 +65,7 @@ jobs:
         env:
           SECTIONS: ${{ inputs.sections }}
           FORBIDDEN: ${{ inputs.forbidden-words }}
+          FORBIDDEN_SECRET: ${{ secrets.forbidden_words }}
         run: |
           set -euo pipefail
           python3 -I /dev/fd/3 3<<'PY' < "$RUNNER_TEMP/pr.json"
@@ -74,7 +84,11 @@ jobs:
                   problems.append(f"missing section '## {name.strip()}' (use the PR template)")
           if re.search(r"claude\.ai/", body, re.I):
               problems.append("a claude.ai link (chat and session links stay out of PRs)")
-          for word in filter(None, (w.strip() for w in os.environ.get("FORBIDDEN", "").split("|"))):
+          # One list from the input and the secret; '|' or a new line between words.
+          words = [w.strip() for k in ("FORBIDDEN", "FORBIDDEN_SECRET")
+                   for w in re.split(r"[|\r\n]", os.environ.get(k, ""))]
+          words = [w for w in words if w]
+          for word in words:
               pat = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
               for where, text in (("title", title), ("body", body)):
                   if pat.search(text):
@@ -84,5 +98,7 @@ jobs:
           if problems:
               print(f"{len(problems)} problem(s); see docs/CONTRIBUTION-STANDARD.md section 7 in Ait0u5hi/gh-workflows")
               sys.exit(1)
+          if not words:
+              print("No forbidden words given (none passed, or a fork or Dependabot run without secrets): sections and links checked only")
           print("PR body follows the format")
           PY

@@ -11,8 +11,16 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   the template's six sections, with a claude.ai link, or with a word the caller
   forbids. The template alone never reaches a body an agent passes with
   `gh pr create --body`.
+- `reusable-pr-body.yml`: an optional `forbidden_words` secret beside the
+  `forbidden-words` input, so a public repo can refuse names without printing
+  them in its public run log (an input is printed under the job's inputs).
 
 ### Changed
+- `templates/pr-body.yml`: `pr-body` runs with `if: ${{ !cancelled() }}`, so a
+  pull request from a fork (where the agent-footer job skips) is still checked.
+- PR templates: keep all six sections ("Nothing"/"None" where one does not
+  apply), since the body check requires them; the decision line no longer
+  points public repos at `adr/`.
 - `docs/CONTRIBUTION-STANDARD.md` §3, §4, §7: one commit and PR format.
   Conventional titles with no repo scope or card suffix; `Assisted-by: Claude
   Code` is the only AI trailer (an AI is no longer a co-author); no session
