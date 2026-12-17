@@ -6,6 +6,12 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 
 ## [Unreleased]
 
+### Added
+- `reusable-pr-body.yml` and `templates/pr-body.yml`: refuse a PR body without
+  the template's six sections, with a claude.ai link, or with a word the caller
+  forbids. The template alone never reaches a body an agent passes with
+  `gh pr create --body`.
+
 ### Changed
 - `docs/CONTRIBUTION-STANDARD.md` §3, §4, §7: one commit and PR format.
   Conventional titles with no repo scope or card suffix; `Assisted-by: Claude
