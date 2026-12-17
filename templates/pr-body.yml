@@ -25,10 +25,17 @@ jobs:
     uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-agent-footer.yml@v2
   pr-body:
     needs: agent-footer
+    # Runs when agent-footer is skipped too (it skips pull requests from forks);
+    # without a status function a skipped need would skip this check.
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       pull-requests: read
     uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-pr-body.yml@v2
+    # Public repo: pass the words as a secret, so the run log does not print them.
+    # secrets:
+    #   forbidden_words: ${{ secrets.PR_FORBIDDEN_WORDS }}   # "Firstname|Lastname"
+    # Private repo (the log is private): an input is enough.
     # with:
     #   forbidden-words: "Firstname|Lastname"   # names that belong in no PR
     #   runs-on: self-hosted                    # private repos on our runners

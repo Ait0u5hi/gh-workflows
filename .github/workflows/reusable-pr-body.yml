@@ -20,14 +20,22 @@ on:
       forbidden-words:
         description: >-
           Pipe-separated words refused anywhere in the title or body, matched
-          whole-word and case-insensitive. Pass names from the calling repo;
-          keep them out of this public file.
+          whole-word and case-insensitive. An input is printed in the run log:
+          use it only where the log is private. A public repo passes the words
+          as the forbidden_words secret instead.
         type: string
         default: ''
       runs-on:
         description: Runner label (set to a self-hosted label to move off GitHub-hosted)
         type: string
         default: ubuntu-latest
+    secrets:
+      forbidden_words:
+        description: >-
+          The same as the forbidden-words input, as a secret, so the words stay
+          out of a public run log. Both are used when both are given. Empty on
+          pull requests from forks, which get no secrets.
+        required: false
 
 permissions:
   contents: read
@@ -56,6 +64,7 @@ jobs:
         env:
           SECTIONS: ${{ inputs.sections }}
           FORBIDDEN: ${{ inputs.forbidden-words }}
+          FORBIDDEN_SECRET: ${{ secrets.forbidden_words }}
         run: |
           set -euo pipefail
           python3 -I /dev/fd/3 3<<'PY' < "$RUNNER_TEMP/pr.json"
@@ -74,7 +83,8 @@ jobs:
                   problems.append(f"missing section '## {name.strip()}' (use the PR template)")
           if re.search(r"claude\.ai/", body, re.I):
               problems.append("a claude.ai link (chat and session links stay out of PRs)")
-          for word in filter(None, (w.strip() for w in os.environ.get("FORBIDDEN", "").split("|"))):
+          words = "|".join(os.environ.get(k, "") for k in ("FORBIDDEN", "FORBIDDEN_SECRET"))
+          for word in filter(None, (w.strip() for w in words.split("|"))):
               pat = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
               for where, text in (("title", title), ("body", body)):
                   if pat.search(text):
