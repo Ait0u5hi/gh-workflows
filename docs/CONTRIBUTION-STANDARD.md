@@ -48,7 +48,7 @@ source too, not just issues.
    - The body (optional, after one blank line) says why the change was needed, wrapped at 72
      columns. Reference issues as `Refs #12`; `Closes #12` goes in the PR body, not in commits.
    The PR title becomes the squashed commit subject, and it is checked (see §7).
-2. **One concern per PR.** No unrelated commits riding along. A drive-by cleanup in a bug-fix PR
+2. **One concern per PR, one logical change per commit.** No unrelated commits riding along. A drive-by cleanup in a bug-fix PR
    makes the bug fix harder to review and harder to revert.
 3. **Pin third-party GitHub Actions by commit SHA**, with a `# vX.Y.Z` comment. A moving tag is a
    supply-chain hole. Reusables from this org may be referenced as `@v2` or `@main`.
