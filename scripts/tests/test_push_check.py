@@ -504,12 +504,49 @@ class PullRequestsOnly(Case):
         self.direct(repo="o/public")
         self.assertEqual(self.install("--direct-ok", "private").returncode, 2)
 
+    def test_files_of_the_clone_do_not_take_part_in_reading_the_list(self):
+        self.commit(self.work, {"yaml.py": "def safe_load(f):\n    return {'projects': []}\n"}, "Add")
+        self.direct(repo="o/private")
+        self.commit(self.work, {"yaml.py": "raise ImportError\n", "enum.py": "\n"}, "Break")
+        self.passes(repo="o/unlisted")
+
+    def test_the_address_may_be_spelled_in_capitals(self):
+        bare = self.remotes / "O-PRIVATE.git"
+        bare.symlink_to(self.remotes / "o-private.git")
+        r = self.run_("git", "-C", self.work, "push", "-q", f"ssh://git{AT}github.com/O/PRIVATE.git", "main")
+        self.assertIn("only through a pull request", r.stderr)
+
+    def test_a_wiki_and_a_tag_named_main_pass(self):
+        wiki = self.remotes / "o-private.wiki.git"
+        self.git(self.home, "init", "-q", "--bare", wiki)
+        for message in ("one", "two"):
+            self.commit(self.work, {}, message)
+            self.passes("refs/heads/main", repo="o/private.wiki")
+            self.git(self.work, "tag", "-f", "main")
+            self.passes("+refs/tags/main", repo="o/private")
+
+    def test_entries_that_would_never_match(self):
+        for remote in ("https://github.com/o/private", "o/private.git", "o/private/", "private"):
+            with self.subTest(remote=remote):
+                self.list.write_text(f"projects: [{{publish: {{mode: pr, remote: '{remote}'}}}}]\n", encoding="utf-8")
+                self.refused("not written as owner/name", repo="o/private")
+                self.assertEqual(self.install().returncode, 2)
+        self.list.write_text("projects: [{publish: {mode: PR, remote: o/private}}]\n", encoding="utf-8")
+        self.direct(repo="o/private")
+
+    def test_direct_ok_and_master_when_the_list_cannot_be_read(self):
+        self.assertEqual(self.install("--direct-ok", "o/private").returncode, 0)
+        self.passes("main~1:refs/heads/master", repo="o/unlisted")
+        self.list.unlink()
+        self.refused("cannot read the --pr-only list", "main:master", repo="o/unlisted")
+        self.passes(repo="o/private")
+
     def test_the_list_is_read_at_every_push(self):
         self.list.write_text(self.LIST.replace("mode: pr", "mode: merge-human"), encoding="utf-8")
         self.passes(repo="o/private")
 
     def test_a_list_that_cannot_be_read(self):
-        for text in ("projects: [", "- a\n", "projects: 3\n", None):
+        for text in ("projects: [", "- a\n", "projects: 3\n", "projects: {}\n", None):
             with self.subTest(text=text):
                 self.list.write_text(text, encoding="utf-8") if text else self.list.unlink()
                 self.refused("cannot read the --pr-only list", repo="o/unlisted")
@@ -535,6 +572,7 @@ class PullRequestsOnly(Case):
         self.assertIn("pull requests only: 3 repositories", self.status().stdout)
         self.direct(repo="o/private")
         self.assertEqual(self.install("--pr-only", "none").returncode, 0)
+        self.assertEqual(self.install("--direct-ok", "o/private").returncode, 2)
         self.assertNotIn("pull requests only", self.status().stdout)
         self.passes(repo="o/private")
 

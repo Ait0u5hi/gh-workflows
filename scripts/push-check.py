@@ -47,7 +47,7 @@ every other branch, and the first push of the main branch, pass. FILE is YAML or
     - publish: {mode: pr, remote: owner/name, base: main}    # base: the main branch; main when left out
 Entries with another mode, and repositories that are not listed, are left alone. --direct-ok OWNER/NAME lets a
 listed repository take direct pushes all the same. When FILE cannot be read, pushes to main and master of any
-GitHub repository are refused.
+GitHub repository are refused. Not seen: a push through an ssh host alias, or under a repository's old name.
 
 A false alarm is let through where it is, visibly: the marker `public-text: allow` or `gitleaks:allow` on the
 line. A commit that is not pushed yet can still be changed (git commit --amend, git rebase).
@@ -345,17 +345,26 @@ def run_gitleaks(program, folder, report):
 READ_LIST = "import json, sys, yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1], encoding='utf-8')), default=str))"
 
 
+OWNER_NAME = re.compile(r"[\w.-]+/(?!.*\.git$)[\w.-]+")
+
+
 def pr_only_branches(cfg):
     """{'owner/name' in lower case: its main branches} of the repositories that take pull requests only."""
     try:
+        # From "/": `-c` imports from the current folder first, and that is the pushed clone.
         p = subprocess.run([cfg["python"], "-c", READ_LIST, cfg["pr_only"]], capture_output=True, encoding="utf-8",
-                           errors="replace", timeout=30)
+                           errors="replace", timeout=30, cwd="/")
         if p.returncode != 0:
             raise Refuse((p.stderr.strip().splitlines() or ["no reason given"])[-1])
         found = collections.defaultdict(set)
-        for project in json.loads(p.stdout)["projects"]:
+        projects = json.loads(p.stdout)["projects"]
+        if not isinstance(projects, list):
+            raise Refuse("projects is not a list")
+        for project in projects:
             publish = project.get("publish") or {}
-            if publish.get("mode") == "pr" and publish.get("remote"):
+            if str(publish.get("mode")).lower() == "pr" and publish.get("remote"):
+                if not OWNER_NAME.fullmatch(publish["remote"]):
+                    raise Refuse("a remote in it is not written as owner/name")  # it would never match a push
                 found[publish["remote"].lower()].add(publish.get("base") or "main")
     except (Refuse, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as e:
         raise Refuse(f"cannot read the --pr-only list: {reason(e)}") from None
@@ -594,8 +603,10 @@ def cmd_install(a):
     pr_only = a.pr_only or before.get("pr_only", "none")
     direct_ok = (before.get("direct_ok", []) if a.direct_ok is None
                  else sorted({r.lower() for r in a.direct_ok} - {"none"}))
-    if any(not re.fullmatch(r"[^/\s]+/[^/\s]+", r) for r in direct_ok):
+    if any(not OWNER_NAME.fullmatch(r) for r in direct_ok):
         raise Refuse("--direct-ok takes OWNER/NAME")
+    if pr_only == "none" and a.direct_ok and direct_ok:
+        raise Refuse("--direct-ok needs a --pr-only list")
     settings = {"names": names, "emails": emails}
     if pr_only != "none":
         settings |= {"pr_only": str(Path(pr_only).expanduser().absolute()), "direct_ok": direct_ok,
