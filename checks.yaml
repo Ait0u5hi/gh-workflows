@@ -475,4 +475,6 @@ checks:
       reviewed exception. A tool that fails, or a file it cannot parse, gives
       no verdict (exit 2). pylint names each duplicated block once, so a third
       copy of a block that is already duplicated is not reported as new.
-      Duplicates are matched by the set of modules that share the block.
+      Duplicates are matched by the set of modules that share the block, so
+      a block that grows, or is swapped for another between the same modules,
+      is not reported either; a further separate block between them is.
