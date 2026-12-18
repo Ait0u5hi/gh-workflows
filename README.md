@@ -347,5 +347,15 @@ yet can block. Other private repositories and folders on the same machine are le
 `python3 scripts/push-check.py --help` has the details: what is checked, how to let a false alarm through, and how
 a clone's own hooks keep running. It needs Linux, Python 3.9+, git 2.32+ and a signed-in `gh`.
 
+With `--pr-only <file>` it also refuses a direct push to the main branch of every repository that the file lists as
+taking pull requests only, private ones included, where the free GitHub plan has no branch rules:
+
+```yaml
+projects:
+  - publish: {mode: pr, remote: owner/name, base: main}
+```
+
+`--direct-ok owner/name` exempts a listed repository.
+
 It stops accidents, not intent: `git push --no-verify` skips it, and so does anything that writes to GitHub
 without a push from this machine. `reusable-public-scan.yml` looks for those afterwards.

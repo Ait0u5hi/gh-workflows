@@ -5,7 +5,8 @@ A branch pushed to a public repository is public at once; a workflow that runs a
 `install` puts this check in front of every push of the current user, in every clone, through one folder
 of git hooks (`git config --global core.hooksPath`).
 
-  push-check.py install --names FILE|none [--email ADDRESS|none ...] [--dest DIR]
+  push-check.py install --names FILE|none [--email ADDRESS|none ...] [--pr-only FILE|none]
+                        [--direct-ok OWNER/NAME|none ...] [--dest DIR]
       copy this check (as committed in this checkout) and a pinned, checksum-verified gitleaks to DIR
       (default: ~/.local/share/push-check) and turn it on. Run `install` again to update; an option that is
       left out then keeps its value.
@@ -38,6 +39,15 @@ What is checked: only what the target does not have yet, so older problems never
   - when --email was given: that each commit's author and committer address and each tag's tagger address is one
     of those, so a personal or machine address is not published. GitHub's own committer address is always fine.
 A check that cannot run refuses the push.
+
+Pull requests only. With --pr-only FILE, a push that changes or deletes the main branch of a repository in that
+list is refused, whatever the repository's visibility and however the push is spelled (main, HEAD:main, +main);
+every other branch, and the first push of the main branch, pass. FILE is YAML or JSON and is read at every push:
+  projects:
+    - publish: {mode: pr, remote: owner/name, base: main}    # base: the main branch; main when left out
+Entries with another mode, and repositories that are not listed, are left alone. --direct-ok OWNER/NAME lets a
+listed repository take direct pushes all the same. When FILE cannot be read, pushes to main and master of any
+GitHub repository are refused. Not seen: a push through an ssh host alias, or under a repository's old name.
 
 A false alarm is let through where it is, visibly: the marker `public-text: allow` or `gitleaks:allow` on the
 line. A commit that is not pushed yet can still be changed (git commit --amend, git rebase).
@@ -329,9 +339,59 @@ def run_gitleaks(program, folder, report):
     return found
 
 
+# --- pull requests only -------------------------------------------------------------------------------------
+
+# Run by the Python that `install` ran under: the `python3` of a push may be one without PyYAML.
+READ_LIST = "import json, sys, yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1], encoding='utf-8')), default=str))"
+
+
+OWNER_NAME = re.compile(r"[\w.-]+/(?!.*\.git$)[\w.-]+")
+
+
+def pr_only_branches(cfg):
+    """{'owner/name' in lower case: its main branches} of the repositories that take pull requests only."""
+    try:
+        # From "/": `-c` imports from the current folder first, and that is the pushed clone.
+        p = subprocess.run([cfg["python"], "-c", READ_LIST, cfg["pr_only"]], capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=30, cwd="/")
+        if p.returncode != 0:
+            raise Refuse((p.stderr.strip().splitlines() or ["no reason given"])[-1])
+        found = collections.defaultdict(set)
+        projects = json.loads(p.stdout)["projects"]
+        if not isinstance(projects, list):
+            raise Refuse("projects is not a list")
+        for project in projects:
+            publish = project.get("publish") or {}
+            if str(publish.get("mode")).lower() == "pr" and publish.get("remote"):
+                if not OWNER_NAME.fullmatch(publish["remote"]):
+                    raise Refuse("a remote in it is not written as owner/name")  # it would never match a push
+                found[publish["remote"].lower()].add(publish.get("base") or "main")
+    except (Refuse, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as e:
+        raise Refuse(f"cannot read the --pr-only list: {reason(e)}") from None
+    for repo in cfg.get("direct_ok", []):
+        found.pop(repo, None)
+    return found
+
+
+def direct_push_problem(url, changed):
+    """Why a push that changes or deletes these existing refs needs a pull request instead, or None."""
+    repo = github_repo(url)
+    branches = {ref[len("refs/heads/"):] for ref in changed if ref.startswith("refs/heads/")}
+    if not repo or not branches or re.search(r"(?i)\.wiki(?:\.git)?/*$", url):
+        return None
+    try:
+        cfg = config(HERE.parent.parent)
+        if not cfg.get("pr_only") or repo.lower() in cfg.get("direct_ok", []):
+            return None
+        closed = pr_only_branches(cfg).get(repo.lower(), set()) & branches
+    except Refuse as e:
+        return f"{e}, so pushes to main and master are refused" if branches & {"main", "master"} else None
+    return f"{min(closed)} of this repository changes only through a pull request" if closed else None
+
+
 def cmd_hook(a):
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"  # a local `git replace` must not hide what the push sends
-    refs, remote_shas, unseen = [], [], False
+    refs, remote_shas, changed, unseen = [], [], [], False
     for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
         if not line.strip():
             continue
@@ -339,9 +399,15 @@ def cmd_hook(a):
         sha, ref, remote_sha = line.rsplit(" ", 3)[-3:]
         if remote_sha.strip("0"):
             remote_shas.append(remote_sha)
+            changed.append(ref)
             unseen = unseen or not git("cat-file", "-t", remote_sha, check=False)
         if sha.strip("0"):  # else a deletion
             refs.append((sha, ref))
+    problem = direct_push_problem(a.url, changed)
+    if problem:
+        print(printable(None, f"push-check: refused, nothing was pushed ({problem})."), file=sys.stderr)
+        print("  Push a branch and open a pull request: git push origin HEAD:refs/heads/<branch>", file=sys.stderr)
+        return 1
     if not refs:
         return 0
     state, target = target_state(a.url)
@@ -534,6 +600,18 @@ def cmd_install(a):
         names = str(Path(names).expanduser().absolute())
         if not Path(names).is_file():
             raise Refuse(f"no such file: {names}")
+    pr_only = a.pr_only or before.get("pr_only", "none")
+    direct_ok = (before.get("direct_ok", []) if a.direct_ok is None
+                 else sorted({r.lower() for r in a.direct_ok} - {"none"}))
+    if any(not OWNER_NAME.fullmatch(r) for r in direct_ok):
+        raise Refuse("--direct-ok takes OWNER/NAME")
+    if pr_only == "none" and a.direct_ok and direct_ok:
+        raise Refuse("--direct-ok needs a --pr-only list")
+    settings = {"names": names, "emails": emails}
+    if pr_only != "none":
+        settings |= {"pr_only": str(Path(pr_only).expanduser().absolute()), "direct_ok": direct_ok,
+                     "python": sys.executable}
+        pr_only_branches(settings)  # a list that cannot be read is refused here, not at the next push
     # The committed files, never the working tree: what runs can be named by its commit.
     commit = git("-C", str(HERE), "rev-parse", "HEAD").strip()
     version = dest / "versions" / commit
@@ -541,7 +619,7 @@ def cmd_install(a):
         write(version / name, git("-C", str(HERE), "show", f"{commit}:./{name}").encode("utf-8"), 0o755)
     if not gitleaks_works(gitleaks_path(dest)):
         fetch_gitleaks(gitleaks_path(dest))
-    write(dest / "config.json", json.dumps({"names": names, "emails": emails}, indent=2).encode() + b"\n", 0o600)
+    write(dest / "config.json", json.dumps(settings, indent=2).encode() + b"\n", 0o600)
     dispatch = DISPATCH.format(check=shlex.quote(str(version / "push-check.py"))).encode()
     for name in PASSED_ON:
         write(hooks / name, dispatch, 0o755)
@@ -586,6 +664,14 @@ def cmd_status(a):
             if not os.access(hook, os.X_OK) or hook.read_text(encoding="utf-8", errors="replace") != dispatch:
                 print(f"changed or missing: {hook}; run push-check.py install again")
                 ok = False
+        try:
+            cfg = config(script.parent.parent)
+            if cfg.get("pr_only"):
+                print(f"pull requests only: {len(pr_only_branches(cfg))} repositories; direct pushes allowed: "
+                      f"{', '.join(cfg.get('direct_ok', [])) or 'none'}")
+        except Refuse as e:
+            print(e)
+            ok = False
     else:
         print("off: run push-check.py install")
         ok = False
@@ -618,6 +704,10 @@ def main(argv=None):
     p = sub.add_parser("install", help="install or update, and turn on")
     p.add_argument("--names", help="file with private names, one per line; or none")
     p.add_argument("--email", action="append", help="an address commits may carry (repeatable); none: any")
+    p.add_argument("--pr-only", metavar="FILE", help="list of the repositories whose main branch takes pull requests "
+                   "only; or none")
+    p.add_argument("--direct-ok", action="append", metavar="OWNER/NAME", help="a listed repository that takes direct "
+                   "pushes all the same (repeatable); or none")
     p.add_argument("--dest", default=str(default_dest()))
     p.set_defaults(fn=cmd_install)
     p = sub.add_parser("uninstall", help="turn off")
