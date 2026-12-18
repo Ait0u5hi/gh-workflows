@@ -95,7 +95,7 @@ class LintRatchetTests(RatchetCase):
     def test_a_partial_update_keeps_other_probes_entries(self):
         self.baseline_from([ruff_item("a.py", 3, "F401", "`os` imported but unused")])
         dead = self.write("vulture.txt", "a.py:4: unused function 'helper' (60% confidence)\n")
-        self.run_ratchet("update", "--probe", "dead-code", "--report", f"dead-code={dead}")
+        self.run_ratchet("update", "--accept-new", "--probe", "dead-code", "--report", f"dead-code={dead}")
         data = json.loads((self.root / ".quality-baseline.json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(e["probe"] for e in data["findings"].values()), ["dead-code", "lint"])
 
@@ -104,6 +104,26 @@ class LintRatchetTests(RatchetCase):
         longer = self.write("ruff1.json", [ruff_item("a.py", 5, "E501", "Line too long (120 > 88)")])
         proc = self.run_ratchet("check", "--enforce", "--probe", "lint", "--report", f"lint={longer}")
         self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_a_renamed_identifier_with_digits_is_new(self):
+        self.baseline_from([ruff_item("a.py", 3, "F841", "Local variable `a1` is assigned to but never used")])
+        renamed = self.write("ruff1.json", [ruff_item("a.py", 3, "F841", "Local variable `a2` is assigned to but never used")])
+        proc = self.run_ratchet("check", "--enforce", "--probe", "lint", "--report", f"lint={renamed}")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+
+    def test_update_refuses_to_absorb_a_new_finding(self):
+        self.baseline_from([])
+        grown = self.write("ruff1.json", [ruff_item("b.py", 7, "E722", "Do not use bare `except`")])
+        proc = self.run_ratchet("update", "--probe", "lint", "--report", f"lint={grown}")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("refusing to add 1", proc.stdout)
+        proc = self.run_ratchet("update", "--accept-new", "--probe", "lint", "--report", f"lint={grown}")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_a_file_ruff_cannot_read_gives_no_verdict(self):
+        rep = self.write("ruff1.json", [ruff_item("nope", 1, "E902", "No such file or directory (os error 2)")])
+        proc = self.run_ratchet("check", "--probe", "lint", "--report", f"lint={rep}")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
 
     def test_no_baseline_counts_everything_as_new(self):
         rep = self.write("ruff1.json", [ruff_item("a.py", 3, "F401", "`os` imported but unused")])
@@ -188,6 +208,26 @@ class NoVerdictTests(RatchetCase):
         proc = self.run_ratchet("check", "--probe", "lint", "--report", f"lint={self.write('r.json', [])}")
         self.assertEqual(proc.returncode, 2)
         self.assertIn("baseline", proc.stderr)
+
+    def test_a_pylint_parse_failure_gives_no_verdict(self):
+        for item in ({"type": "error", "symbol": "syntax-error", "path": "b.py", "message": "invalid syntax"},
+                     {"type": "fatal", "symbol": "fatal", "path": "nope", "message": "No module named nope"}):
+            with self.subTest(symbol=item["symbol"]):
+                proc = self.run_ratchet("check", "--probe", "duplicates",
+                                        "--report", f"duplicates={self.write('p.json', [item])}")
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+
+    def test_vulture_stderr_gives_no_verdict(self):
+        env = self.fake_tool("vulture", "echo 'b.py:1: invalid syntax' >&2; exit 3")
+        proc = self.run_ratchet("check", "--probe", "dead-code", env=env)
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("invalid syntax", proc.stderr)
+
+    def test_an_unexpected_output_shape_gives_no_verdict_not_a_failure(self):
+        rep = {"generalDiagnostics": ["not a dict"]}
+        proc = self.run_ratchet("check", "--probe", "types", "--report", f"types={self.write('t.json', rep)}")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("no verdict", proc.stderr)
 
     def test_a_bad_report_argument_is_a_usage_error(self):
         proc = self.run_ratchet("check", "--report", "nonsense")

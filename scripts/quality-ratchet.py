@@ -15,7 +15,10 @@ Probes (each is an existing tool; this script only compares results):
 
 Usage:
   quality-ratchet.py check  [--probe P ...] [--baseline FILE] [--enforce] [PATH ...]
-  quality-ratchet.py update [--probe P ...] [--baseline FILE] [PATH ...]
+  quality-ratchet.py update [--probe P ...] [--baseline FILE] [--accept-new] [PATH ...]
+  `update` only shrinks an existing baseline unless --accept-new is given, so a new
+  finding cannot be waved through by re-running it; a baseline diff that grows is a
+  deliberate exception and needs review like code.
   --report PROBE=FILE reads a tool's saved output instead of running the tool.
 
 Exit codes: 0 no new findings, or report mode; 1 new findings with --enforce;
@@ -63,9 +66,12 @@ class Finding:
 
 
 def normalize(message: str) -> str:
-    """Drop what moves when unrelated code moves: numbers and line ranges."""
+    """Drop what moves when unrelated code moves: line ranges and bare numbers.
+
+    Digits inside a name (`a1`, `utf8`) are kept, so renaming `a1` to `a2` is a change.
+    """
     text = re.sub(r"\[\d+:\d+\]", "[]", message)
-    text = re.sub(r"\d+", "#", text)
+    text = re.sub(r"(?<![A-Za-z_\d])\d+(?![A-Za-z_\d])", "#", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -88,6 +94,8 @@ def parse_lint(text: str, root: Path) -> list[Finding]:
         raise ToolError("lint: expected a JSON list from ruff")
     out = []
     for item in data:
+        if item.get("code") == "E902":  # ruff could not read a file: no verdict on it
+            raise ToolError(f"lint: ruff could not read {item.get('filename')}: {item.get('message')}")
         loc = item.get("location") or {}
         out.append(Finding("lint", rel(item.get("filename", "?"), root), int(loc.get("row") or 0),
                            str(item.get("code") or item.get("name") or "?"), str(item.get("message", ""))))
@@ -118,6 +126,10 @@ def parse_duplicates(text: str, root: Path) -> list[Finding]:
         raise ToolError("duplicates: expected a JSON list from pylint")
     out = []
     for item in data:
+        if item.get("type") in ("fatal", "error") or item.get("symbol") in ("syntax-error", "parse-error"):
+            # pylint reports its own failures in the same list; a file it could not
+            # parse was never compared, so that is no verdict, not a clean run.
+            raise ToolError(f"duplicates: pylint failed on {item.get('path')}: {item.get('symbol')}")
         if item.get("symbol") != "duplicate-code":
             continue
         msg = str(item.get("message", ""))
@@ -186,6 +198,10 @@ def run_probe(probe: str, paths: list[str]) -> str:
     if proc.returncode not in OK_EXIT[probe]:
         tail = (proc.stderr or proc.stdout).strip().splitlines()[-5:]
         raise ToolError(f"{probe}: {cmd[0]} exited {proc.returncode}: " + " | ".join(tail))
+    if probe == "dead-code" and proc.stderr.strip():
+        # vulture exits 3 both for dead code and for a file it could not parse; the
+        # parse error goes to stderr, so anything there means a file went unchecked.
+        raise ToolError(f"dead-code: vulture reported: {proc.stderr.strip().splitlines()[0]}")
     return proc.stdout
 
 
@@ -259,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"probe to run; repeatable (default: {' '.join(DEFAULT_PROBES)})")
     ap.add_argument("--baseline", default=DEFAULT_BASELINE)
     ap.add_argument("--enforce", action="store_true", help="exit 1 on new findings (default: report only)")
+    ap.add_argument("--accept-new", action="store_true",
+                    help="let `update` add findings the baseline does not hold (default: update only shrinks it)")
     ap.add_argument("--report", action="append", default=[], metavar="PROBE=FILE",
                     help="read a probe's saved tool output instead of running the tool")
     args = ap.parse_intermixed_args(argv)
@@ -289,6 +307,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.mode == "update":
+        if baseline_path.exists() and not args.accept_new:
+            grown, _ = compare(findings, baseline, probes)
+            if grown:
+                for f in grown:
+                    print(f.render())
+                print(f"quality-ratchet: refusing to add {len(grown)} new finding(s) to the baseline; fix them, "
+                      "or pass --accept-new for a deliberate, reviewed exception")
+                return 1
         data = build_baseline(findings, probes, baseline)
         baseline_path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         total = sum(e["count"] for e in data["findings"].values())
@@ -314,5 +340,13 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def entry() -> int:
+    try:
+        return main()
+    except Exception as exc:  # noqa: BLE001 - an unexpected tool output must not read as "new findings"
+        print(f"quality-ratchet: no verdict: internal error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(entry())
