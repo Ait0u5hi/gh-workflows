@@ -20,7 +20,7 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 GUARDED = ["python-ci", "python-eval", "node-ci", "go-ci", "content-scan",
-           "crossplatform-lint", "codeql"]  # codeql: autobuild/manual builds run PR code
+           "crossplatform-lint", "codeql", "quality-ratchet"]  # codeql: autobuild/manual builds run PR code
 GUARD_NAME = "Refuse untrusted PR code on a self-hosted runner"
 OPT_OUT = "allow-untrusted-prs-on-self-hosted"
 

@@ -452,3 +452,23 @@ checks:
       pre_commit_id: null
       script: null
     note: Release automation rather than a PR gate; catalogued so every reusable maps to an entry.
+
+  - id: quality-ratchet
+    title: Quality ratchet (new findings only)
+    refuses: >-
+      A lint, dead-code, duplicate-code or type finding that the committed
+      baseline does not already hold; old findings never block
+    red_case: none-yet
+    mode: report
+    enforce_input: enforce
+    entry_points:
+      ci:
+        - .github/workflows/reusable-quality-ratchet.yml
+      pre_commit_id: null
+      script: scripts/quality-ratchet.py
+    note: >-
+      Wraps ruff, vulture, pylint (duplicate-code) and basedpyright; findings
+      are matched by a fingerprint without line numbers, so moved code stays
+      old. Run `scripts/quality-ratchet.py update` once and commit the baseline
+      before turning on enforce. pylint names each duplicated block once, so a
+      third copy of a block that is already duplicated is not reported as new.
