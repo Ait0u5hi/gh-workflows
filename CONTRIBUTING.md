@@ -113,5 +113,5 @@ filling it in honestly is on you and your reviewer.
 
 Cross-platform linter and the attribution-check pattern are adapted from
 [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) (MIT).
-Credit the human contributor first (they are the commit author); any AI
-assistant is a secondary co-author at most.
+Credit the human contributor: they are the commit author. An AI tool is never the author or a
+co-author; it gets an `Assisted-by:` trailer ([standard, section 4](docs/CONTRIBUTION-STANDARD.md#4-attribution)).
