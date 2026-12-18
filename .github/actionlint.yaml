@@ -29,3 +29,6 @@ paths:
   .github/workflows/reusable-doc-commands.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type \{check_run_id'
+  .github/workflows/reusable-quality-ratchet.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type \{check_run_id'

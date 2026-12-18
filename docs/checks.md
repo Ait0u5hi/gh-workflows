@@ -49,6 +49,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 | `go-ci` | A Go module that fails go build, go vet or go test (and golangci-lint, when the caller turns it on) | enforce | `reusable-go-ci.yml` | - | - |
 | `deep-lint` | Files that fail super-linter's ruff, YAML, Actions, bash or markdown linters | enforce | `reusable-deep-lint.yml` | - | - |
 | `release-notes` | A release tag that is not a plain v-version, or whose notes cannot be generated from the caller's cliff.toml | enforce | `reusable-release.yml` | - | - |
+| `quality-ratchet` | A lint, dead-code, duplicate-code or type finding that the committed baseline does not already hold; old findings never block | report | `reusable-quality-ratchet.yml` | - | `scripts/quality-ratchet.py` |
 
 ## Details
 
@@ -292,6 +293,16 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - Pre-commit: -
 - Script: -
 - Note: Release automation rather than a PR gate; catalogued so every reusable maps to an entry.
+
+### `quality-ratchet`: Quality ratchet (new findings only)
+
+- Refuses: A lint, dead-code, duplicate-code or type finding that the committed baseline does not already hold; old findings never block
+- Red case: none-yet
+- Mode: report (per-repo flip: input `enforce`)
+- CI: `reusable-quality-ratchet.yml`
+- Pre-commit: -
+- Script: `scripts/quality-ratchet.py`
+- Note: Wraps ruff, vulture, pylint (duplicate-code) and basedpyright; findings are matched by a fingerprint without line numbers, so moved code stays old. Run `scripts/quality-ratchet.py update` once and commit the baseline before turning on enforce; after that, `update` only shrinks the baseline unless given --accept-new, so a growing baseline diff is a reviewed exception. A tool that fails, or a file it cannot parse, gives no verdict (exit 2). pylint names each duplicated block once, so a third copy of a block that is already duplicated is not reported as new, and editing an old duplicated block reports it as one new and one fixed.
 
 ## Using the entry points
 

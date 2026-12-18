@@ -7,6 +7,11 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Added
+- `reusable-quality-ratchet.yml`, `scripts/quality-ratchet.py` and
+  `templates/quality-ratchet.yml`: lint, dead-code, duplicate-code and type
+  checks that report only findings a committed baseline does not hold, so an
+  existing codebase can turn them on without fixing everything first.
+  Report-only by default; `enforce: true` fails on a new finding.
 - `reusable-pr-body.yml` and `templates/pr-body.yml`: refuse a PR body without
   the template's six sections, with a claude.ai link, or with a word the caller
   forbids. The template alone never reaches a body an agent passes with

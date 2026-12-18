@@ -1,0 +1,25 @@
+# Copy to .github/workflows/quality-ratchet.yml. Lint, dead-code and duplicate-code
+# checks that fail only on findings the committed baseline does not hold.
+# Start the ratchet once, locally, from a checkout of gh-workflows:
+#   pip install ruff==0.17.8 vulture==2.16 pylint==4.1.5
+#   python3 path/to/gh-workflows/scripts/quality-ratchet.py update
+# and commit .quality-baseline.json. Set enforce: true once the report is clean
+# of false positives in this repo.
+name: Quality ratchet
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality-ratchet:
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-quality-ratchet.yml@v2
+    # with:
+    #   enforce: true
+    #   probes: "lint dead-code duplicates types"
+    #   install-command: "pip install -e ."
