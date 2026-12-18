@@ -75,6 +75,18 @@ def normalize(message: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def label(message: str) -> str:
+    """The message as stored in the baseline: quoted code is elided.
+
+    The baseline is committed, and tool messages quote source text (names, string
+    literals), sometimes re-joined from pieces, so a quoted span can read as a secret or
+    a private name to a leak check. The label is for people only; the fingerprint keeps
+    the full message.
+    """
+    text = re.sub(r"`[^`]*`|'[^']*'|\"[^\"]*\"", "...", normalize(message))
+    return text[:160]
+
+
 def rel(path: str, root: Path) -> str:
     p = Path(path)
     if p.is_absolute():
@@ -239,7 +251,7 @@ def build_baseline(findings: list[Finding], probes: list[str], old: dict) -> dic
     entries: dict[str, dict] = {}
     for f in findings:
         e = entries.setdefault(f.fingerprint(), {"probe": f.probe, "path": f.path, "rule": f.rule,
-                                                  "message": normalize(f.message)[:160], "count": 0})
+                                                  "message": label(f.message), "count": 0})
         e["count"] += 1
     # Keep entries of probes this run did not cover, so a partial update never erases them.
     for fp, e in old.items():

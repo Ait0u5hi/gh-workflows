@@ -99,6 +99,12 @@ class LintRatchetTests(RatchetCase):
         data = json.loads((self.root / ".quality-baseline.json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(e["probe"] for e in data["findings"].values()), ["dead-code", "lint"])
 
+    def test_the_baseline_stores_no_quoted_code(self):
+        self.baseline_from([ruff_item("a.py", 3, "FLY002", 'Consider `"user@example-host"` instead of string join')])
+        text = (self.root / ".quality-baseline.json").read_text(encoding="utf-8")
+        self.assertNotIn("example-host", text)
+        self.assertIn("Consider ... instead of string join", text)
+
     def test_numbers_in_a_message_do_not_make_a_finding_new(self):
         self.baseline_from([ruff_item("a.py", 3, "E501", "Line too long (101 > 88)")])
         longer = self.write("ruff1.json", [ruff_item("a.py", 5, "E501", "Line too long (120 > 88)")])
