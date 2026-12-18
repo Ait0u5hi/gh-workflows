@@ -7,6 +7,10 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Added
+- `scripts/push-check.py`: `install --pr-only FILE` refuses a push that changes
+  or deletes the main branch of a repository the file lists as taking pull
+  requests only, whatever its visibility and however the push is spelled.
+  `--direct-ok OWNER/NAME` exempts a listed repository. Off unless given.
 - `reusable-quality-ratchet.yml`, `scripts/quality-ratchet.py` and
   `templates/quality-ratchet.yml`: lint, dead-code, duplicate-code and type
   checks that report only findings a committed baseline does not hold, so an
