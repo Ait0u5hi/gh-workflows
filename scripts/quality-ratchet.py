@@ -135,9 +135,10 @@ def parse_duplicates(text: str, root: Path) -> list[Finding]:
         msg = str(item.get("message", ""))
         lines = msg.splitlines()
         modules = sorted(l[2:].split(":", 1)[0] for l in lines if l.startswith("=="))
-        body = "\n".join(l for l in lines[1:] if not l.startswith("=="))
-        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
-        summary = f"similar lines in {', '.join(modules)} ({len(body.splitlines())} lines, {digest})"
+        # The fingerprint is the set of modules only. The block pylint quotes, and its
+        # length, can differ between two runs on the same tree, so neither may be part
+        # of it. Two separate duplicated blocks between the same modules count twice.
+        summary = f"similar lines in {', '.join(modules)}"
         # The path pylint reports is whichever copy it met first, so it is left out of
         # the fingerprint by keying on the sorted module set instead.
         out.append(Finding("duplicates", ",".join(modules), int(item.get("line") or 0), "R0801", summary))

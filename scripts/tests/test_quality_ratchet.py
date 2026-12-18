@@ -159,6 +159,18 @@ class OtherProbeTests(RatchetCase):
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn("similar lines in a, c", proc.stdout)
 
+    def test_a_duplicate_quoted_differently_on_a_rerun_stays_old(self):
+        # pylint 4.1 quoted a different span of the same duplicate on repeated runs over
+        # one unchanged tree, so the quoted text must not be part of the fingerprint.
+        first = [{"symbol": "duplicate-code", "path": "a.py", "line": 1,
+                  "message": "Similar lines in 2 files\n==a:[1:4]\n==b:[1:4]\n    x = 1\n    y = 2\n    return x"}]
+        self.run_ratchet("update", "--probe", "duplicates", "--report", f"duplicates={self.write('p0.json', first)}")
+        rerun = [{"symbol": "duplicate-code", "path": "a.py", "line": 1,
+                  "message": "Similar lines in 2 files\n==a:[0:5]\n==b:[0:5]\n    def f():\n    x = 1\n    y = 2\n    return x\n"}]
+        proc = self.run_ratchet("check", "--enforce", "--probe", "duplicates",
+                                "--report", f"duplicates={self.write('p1.json', rerun)}")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
     def test_types_counts_errors_and_warnings_only(self):
         diag = lambda sev, rule: {"file": "a.py", "severity": sev, "message": "bad", "rule": rule,
                                   "range": {"start": {"line": 0, "character": 0}}}

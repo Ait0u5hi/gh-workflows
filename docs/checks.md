@@ -302,7 +302,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - CI: `reusable-quality-ratchet.yml`
 - Pre-commit: -
 - Script: `scripts/quality-ratchet.py`
-- Note: Wraps ruff, vulture, pylint (duplicate-code) and basedpyright; findings are matched by a fingerprint without line numbers, so moved code stays old. Run `scripts/quality-ratchet.py update` once and commit the baseline before turning on enforce; after that, `update` only shrinks the baseline unless given --accept-new, so a growing baseline diff is a reviewed exception. A tool that fails, or a file it cannot parse, gives no verdict (exit 2). pylint names each duplicated block once, so a third copy of a block that is already duplicated is not reported as new, and editing an old duplicated block reports it as one new and one fixed.
+- Note: Wraps ruff, vulture, pylint (duplicate-code) and basedpyright; findings are matched by a fingerprint without line numbers, so moved code stays old. Run `scripts/quality-ratchet.py update` once and commit the baseline before turning on enforce; after that, `update` only shrinks the baseline unless given --accept-new, so a growing baseline diff is a reviewed exception. A tool that fails, or a file it cannot parse, gives no verdict (exit 2). pylint names each duplicated block once, so a third copy of a block that is already duplicated is not reported as new. Duplicates are matched by the set of modules that share the block.
 
 ## Using the entry points
 
