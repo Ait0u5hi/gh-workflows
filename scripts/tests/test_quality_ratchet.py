@@ -110,6 +110,11 @@ class LintRatchetTests(RatchetCase):
         text = (self.root / ".quality-baseline.json").read_text(encoding="utf-8")
         self.assertNotIn("example-private-name", text)
 
+    def test_a_prefixed_string_literal_is_elided(self):
+        self.baseline_from([ruff_item("a.py", 3, "X2", "Type Literal[b'example-token'] is unused")])
+        text = (self.root / ".quality-baseline.json").read_text(encoding="utf-8")
+        self.assertNotIn("example-token", text)
+
     def test_numbers_in_a_message_do_not_make_a_finding_new(self):
         self.baseline_from([ruff_item("a.py", 3, "E501", "Line too long (101 > 88)")])
         longer = self.write("ruff1.json", [ruff_item("a.py", 5, "E501", "Line too long (120 > 88)")])

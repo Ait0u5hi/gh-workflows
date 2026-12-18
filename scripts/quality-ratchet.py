@@ -83,8 +83,9 @@ def label(message: str) -> str:
     a private name to a leak check. The label is for people only; the fingerprint keeps
     the full message.
     """
-    # A single quote after a letter is an apostrophe ("Don't"), not the start of a quote.
-    text = re.sub(r"`[^`]*`|(?<![A-Za-z])'[^']*'|\"[^\"]*\"", "...", normalize(message))
+    # A single quote after a letter is an apostrophe ("Don't"), not the start of a quote,
+    # unless the letters are a lone string prefix (b'..', f'..', rb'..').
+    text = re.sub(r"`[^`]*`|(?<![A-Za-z])(?:[bfruBFRU]{1,2})?'[^']*'|\"[^\"]*\"", "...", normalize(message))
     return text[:160]
 
 
