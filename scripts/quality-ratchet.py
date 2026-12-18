@@ -83,7 +83,9 @@ def label(message: str) -> str:
     a private name to a leak check. The label is for people only; the fingerprint keeps
     the full message.
     """
-    text = re.sub(r"`[^`]*`|'[^']*'|\"[^\"]*\"", "...", normalize(message))
+    # A single quote after a letter is an apostrophe ("Don't"), not the start of a quote,
+    # unless the letters are a lone string prefix (b'..', f'..', rb'..').
+    text = re.sub(r"`[^`]*`|(?<![A-Za-z])(?:[bfruBFRU]{1,2})?'[^']*'|\"[^\"]*\"", "...", normalize(message))
     return text[:160]
 
 
@@ -150,6 +152,8 @@ def parse_duplicates(text: str, root: Path) -> list[Finding]:
         # The fingerprint is the set of modules only. The block pylint quotes, and its
         # length, can differ between two runs on the same tree, so neither may be part
         # of it. Two separate duplicated blocks between the same modules count twice.
+        # The cost: a duplicated block that grows, or is swapped for another between the
+        # same modules, keeps the same fingerprint and count, so it is not reported.
         summary = f"similar lines in {', '.join(modules)}"
         # The path pylint reports is whichever copy it met first, so it is left out of
         # the fingerprint by keying on the sorted module set instead.

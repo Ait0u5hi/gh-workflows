@@ -105,6 +105,16 @@ class LintRatchetTests(RatchetCase):
         self.assertNotIn("example-host", text)
         self.assertIn("Consider ... instead of string join", text)
 
+    def test_an_apostrophe_does_not_expose_a_quoted_name(self):
+        self.baseline_from([ruff_item("a.py", 3, "X1", "Don't use 'example-private-name' here")])
+        text = (self.root / ".quality-baseline.json").read_text(encoding="utf-8")
+        self.assertNotIn("example-private-name", text)
+
+    def test_a_prefixed_string_literal_is_elided(self):
+        self.baseline_from([ruff_item("a.py", 3, "X2", "Type Literal[b'example-token'] is unused")])
+        text = (self.root / ".quality-baseline.json").read_text(encoding="utf-8")
+        self.assertNotIn("example-token", text)
+
     def test_numbers_in_a_message_do_not_make_a_finding_new(self):
         self.baseline_from([ruff_item("a.py", 3, "E501", "Line too long (101 > 88)")])
         longer = self.write("ruff1.json", [ruff_item("a.py", 5, "E501", "Line too long (120 > 88)")])
@@ -175,6 +185,25 @@ class OtherProbeTests(RatchetCase):
                   "message": "Similar lines in 2 files\n==a:[0:5]\n==b:[0:5]\n    def f():\n    x = 1\n    y = 2\n    return x\n"}]
         proc = self.run_ratchet("check", "--enforce", "--probe", "duplicates",
                                 "--report", f"duplicates={self.write('p1.json', rerun)}")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_a_second_separate_block_between_the_same_modules_is_new(self):
+        block = {"symbol": "duplicate-code", "path": "a.py", "line": 1,
+                 "message": "Similar lines in 2 files\n==a:[1:4]\n==b:[1:4]\n    x = 1"}
+        self.run_ratchet("update", "--probe", "duplicates", "--report", f"duplicates={self.write('p0.json', [block])}")
+        proc = self.run_ratchet("check", "--enforce", "--probe", "duplicates",
+                                "--report", f"duplicates={self.write('p1.json', [block, block])}")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("1 new", proc.stdout)
+
+    def test_a_grown_block_between_the_same_modules_is_not_reported(self):
+        # Documented blind spot (checks.yaml): the fingerprint is the module set only.
+        small = {"symbol": "duplicate-code", "path": "a.py", "line": 1,
+                 "message": "Similar lines in 2 files\n==a:[1:4]\n==b:[1:4]\n    x = 1"}
+        grown = {**small, "message": "Similar lines in 2 files\n==a:[1:14]\n==b:[1:14]\n    x = 1\n    y = 2"}
+        self.run_ratchet("update", "--probe", "duplicates", "--report", f"duplicates={self.write('p0.json', [small])}")
+        proc = self.run_ratchet("check", "--enforce", "--probe", "duplicates",
+                                "--report", f"duplicates={self.write('p1.json', [grown])}")
         self.assertEqual(proc.returncode, 0, proc.stdout)
 
     def test_types_counts_errors_and_warnings_only(self):
