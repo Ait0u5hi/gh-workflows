@@ -61,6 +61,7 @@ on:
           Upload the SARIF to code scanning: "auto" (default) uploads on public
           repos and skips private ones, where code scanning needs GitHub Advanced
           Security and the upload fails after about 45 s; "always" or "never".
+          A private repo that has Advanced Security sets "always" to keep uploading.
           The SARIF artifact is uploaded either way.
         type: string
         default: auto
@@ -90,6 +91,16 @@ jobs:
           case "$SCANNER" in
             action) echo "scanner: $SCANNER" ;;
             *) echo "::error::scanner must be 'action' or 'local', got '$SCANNER'"; exit 1 ;;
+          esac
+
+      - name: Validate code-scanning input
+        # A typo would otherwise skip the upload with no word in the log.
+        env:
+          CODE_SCANNING: ${{ inputs.code-scanning }}
+        run: |
+          case "$CODE_SCANNING" in
+            auto|always|never) echo "code-scanning: $CODE_SCANNING" ;;
+            *) echo "::error::code-scanning must be 'auto', 'always' or 'never', got '$CODE_SCANNING'"; exit 1 ;;
           esac
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -174,6 +185,16 @@ jobs:
       contents: read
       security-events: write
     steps:
+      - name: Validate code-scanning input
+        # A typo would otherwise skip the upload with no word in the log.
+        env:
+          CODE_SCANNING: ${{ inputs.code-scanning }}
+        run: |
+          case "$CODE_SCANNING" in
+            auto|always|never) echo "code-scanning: $CODE_SCANNING" ;;
+            *) echo "::error::code-scanning must be 'auto', 'always' or 'never', got '$CODE_SCANNING'"; exit 1 ;;
+          esac
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

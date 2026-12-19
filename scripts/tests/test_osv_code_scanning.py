@@ -49,6 +49,13 @@ class OsvCodeScanning(unittest.TestCase):
                 with self.subTest(step=s["name"], mode=mode, private=private):
                     self.assertEqual(evaluate(s["if"], mode, private), want)
 
+    def test_every_scan_job_refuses_an_unknown_value(self):
+        for name, job in load()["jobs"].items():
+            with self.subTest(job=name):
+                step = next(s for s in job["steps"] if s.get("name") == "Validate code-scanning input")
+                self.assertIn("auto|always|never)", step["run"])
+                self.assertIn("exit 1", step["run"])
+
     def test_sarif_artifact_is_uploaded_either_way(self):
         for s in self.steps("Upload SARIF artifact"):
             self.assertEqual(s["if"], "${{ !cancelled() }}")
