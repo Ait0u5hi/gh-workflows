@@ -6,6 +6,13 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 
 ## [Unreleased]
 
+### Changed
+- `reusable-osv.yml`: new `code-scanning` input, `auto` by default, skips the
+  SARIF upload to code scanning on private repos. There it needs GitHub
+  Advanced Security and failed every run after about 45 s. `always` keeps the
+  old behaviour, and a private repo with Advanced Security needs it to keep
+  uploading. An unknown value fails the job. The SARIF artifact is uploaded either way.
+
 ### Added
 - `reusable-pr-checks.yml` and `templates/pr-checks.yml`: every check of PR
   Format and PR Governance (agent-footer, pr-title, pr-body, contributor-check,
