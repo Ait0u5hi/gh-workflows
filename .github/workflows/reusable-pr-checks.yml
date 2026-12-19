@@ -129,8 +129,11 @@ jobs:
 
       - name: "agent-footer: strip the footer lines"
         id: strip
+        # !cancelled(): when the guard refuses, the body is still stripped, so pr-body
+        # does not add a second, spurious error about the footer.
         if: >-
-          ${{ !contains(format(' {0} ', inputs.skip), ' agent-footer ') &&
+          ${{ !cancelled() &&
+          !contains(format(' {0} ', inputs.skip), ' agent-footer ') &&
           github.event.pull_request.head.repo.full_name == github.repository }}
         env:
           PR_BODY: ${{ github.event.pull_request.body }}

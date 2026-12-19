@@ -13,6 +13,8 @@ name: PR Checks
 on:
   pull_request:
     # `edited`: a corrected title or body re-runs the checks (see pr-governance.yml).
+    # No branch filter: the checks run on pull requests to any branch, and contributor-check
+    # and the footgun scan diff against the pull request's own base branch.
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
