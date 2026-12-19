@@ -193,7 +193,9 @@ checks:
       patterns are the fleet's housekeeping caps and security_touch_patterns.
       A caller runs on workflow_run and lists every workflow that runs on pull
       requests. Kill switch: the repository variable AUTO_MERGE_DISABLED = true;
-      opt one pull request out with the label no-auto-merge.
+      opt one pull request out with the label no-auto-merge. When the default
+      branch requires a merge queue it adds the pull request to the queue
+      instead of merging, which needs pull-requests: write.
 
   - id: contributor-check
     title: Contributor attribution

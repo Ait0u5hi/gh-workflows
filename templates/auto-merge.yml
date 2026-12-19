@@ -31,7 +31,7 @@ jobs:
   auto-merge:
     permissions:
       contents: write
-      pull-requests: read
+      pull-requests: write  # to add it to a merge queue, when the branch has one
       checks: read
       statuses: read
     uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-auto-merge.yml@v2

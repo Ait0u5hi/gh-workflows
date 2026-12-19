@@ -3,12 +3,13 @@
 # through the API only; nothing of the pull request is checked out or run.
 name: Auto-merge
 description: >-
-  Merge a small agent pull request once every check on its head commit has
-  passed and it touches no protected path.
+  Merge a small agent pull request, or add it to the merge queue when the
+  default branch has one, once every check on its head commit has passed and
+  it touches no protected path.
 
 inputs:
   token:
-    description: A token that may merge (contents write).
+    description: A token that may merge (contents write; pull-requests write for a merge queue).
     required: true
   head-sha:
     description: The head commit of the run that finished.

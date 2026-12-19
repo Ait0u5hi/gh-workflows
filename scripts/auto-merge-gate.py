@@ -23,6 +23,12 @@ Gates, cheapest first (the shape of the fleet's merge_auto_chain):
   mergeable       GitHub reports it mergeable
 The merge names the head commit, so a push after the checks ran makes it fail.
 
+When the default branch requires a merge queue (a ruleset's merge_queue rule),
+GitHub refuses a direct merge, so the gate adds the pull request to the queue
+instead, naming the same head commit; the queue then tests it on top of the
+commits ahead of it and merges it with the ruleset's merge method. Adding to
+the queue needs a token with pull-requests: write as well as contents: write.
+
 Exit 0 = merged, waiting or held back. Exit 1 = an API call failed. Exit 2 = bad usage.
 """
 from __future__ import annotations
@@ -32,6 +38,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # the fleet's security_touch_patterns, then what
@@ -124,19 +131,52 @@ def decide(pr, files, check_runs, statuses, cfg):
     return "merge", []
 
 
-class Api:
-    def __init__(self, base, repo, token):
-        self.base, self.repo, self.token = base.rstrip("/"), repo, token
+ENQUEUE = """mutation($id: ID!, $sha: GitObjectID!) {
+  enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $sha}) {
+    mergeQueueEntry { position }
+  }
+}"""
 
-    def call(self, method, path, body=None):
+
+def queue_required(rules):
+    """True when the branch rules GitHub reports for the default branch include a merge queue."""
+    return any(r.get("type") == "merge_queue" for r in rules or [])
+
+
+def enqueue_message(reply):
+    """(added, words) from the reply to the enqueue mutation. Pure, for the tests."""
+    errors = (reply or {}).get("errors") or []
+    if errors:
+        kinds = sorted({e.get("type") or "ERROR" for e in errors})
+        hint = (" (the token needs pull-requests: write and contents: write)"
+                if "FORBIDDEN" in kinds else "")
+        return False, f"GitHub refused to add it to the merge queue ({', '.join(kinds)}){hint}"
+    entry = (((reply or {}).get("data") or {}).get("enqueuePullRequest") or {}).get("mergeQueueEntry")
+    if not entry:
+        return False, "GitHub did not report a merge queue entry"
+    return True, f"added to the merge queue at position {entry.get('position')}"
+
+
+class Api:
+    def __init__(self, base, repo, token, graphql_url=None):
+        self.base, self.repo, self.token = base.rstrip("/"), repo, token
+        self.graphql_url = graphql_url or f"{self.base}/graphql"
+
+    def _send(self, url, method, body):
         req = urllib.request.Request(
-            f"{self.base}/repos/{self.repo}{path}", method=method,
+            url, method=method,
             data=None if body is None else json.dumps(body).encode(),
             headers={"Authorization": f"Bearer {self.token}",
                      "Accept": "application/vnd.github+json",
                      "X-GitHub-Api-Version": "2022-11-28"})
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read() or b"null")
+
+    def call(self, method, path, body=None):
+        return self._send(f"{self.base}/repos/{self.repo}{path}", method, body)
+
+    def graphql(self, query, variables):
+        return self._send(self.graphql_url, "POST", {"query": query, "variables": variables})
 
     def pages(self, path, key=None, limit=30):
         out = []
@@ -185,7 +225,8 @@ def main(env=os.environ):
     cfg = config_from_env(env)
     if cfg is None:
         return 2
-    api = Api(env.get("GITHUB_API_URL", "https://api.github.com"), cfg["repo"], env["GITHUB_TOKEN"])
+    api = Api(env.get("GITHUB_API_URL", "https://api.github.com"), cfg["repo"], env["GITHUB_TOKEN"],
+              env.get("GITHUB_GRAPHQL_URL"))
     try:
         cfg["default_branch"] = api.call("GET", "")["default_branch"]
         prs = [p for p in api.call("GET", f"/commits/{cfg['head_sha']}/pulls")
@@ -203,8 +244,14 @@ def main(env=os.environ):
             print(f"  {r}")
         if verdict != "merge":
             return 0
+        branch = urllib.parse.quote(cfg["default_branch"], safe="")
+        queued = queue_required(api.call("GET", f"/rules/branches/{branch}"))
         if cfg["dry_run"]:
-            print("dry run: every gate holds; not merging")
+            print("dry run: every gate holds; " + ("not adding it to the merge queue" if queued else "not merging"))
+            return 0
+        if queued:
+            added, words = enqueue_message(api.graphql(ENQUEUE, {"id": pr["node_id"], "sha": cfg["head_sha"]}))
+            print(f"#{pr['number']}: {words}" if added else f"::warning::auto-merge: #{pr['number']}: {words}; nothing merged")
             return 0
         api.call("PUT", f"/pulls/{pr['number']}/merge",
                  {"merge_method": cfg["method"], "sha": cfg["head_sha"]})
