@@ -115,6 +115,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-crossplatform-lint.yml
+        - .github/workflows/reusable-pr-checks.yml
         - actions/windows-footguns
       pre_commit_id: windows-footguns
       script: scripts/check-windows-footguns.py
@@ -205,6 +206,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-contributor-check.yml
+        - .github/workflows/reusable-pr-checks.yml
       pre_commit_id: null
       script: null
 
@@ -219,6 +221,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-doc-commands.yml
+        - .github/workflows/reusable-pr-checks.yml
       pre_commit_id: doc-commands
       script: scripts/check-doc-commands.py
 
@@ -232,6 +235,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-repo-docs.yml
+        - .github/workflows/reusable-pr-checks.yml
       pre_commit_id: repo-docs
       script: scripts/check-repo-docs.py
     note: Presence only, by design; content quality stays advisory.
@@ -244,6 +248,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-pr-title.yml
+        - .github/workflows/reusable-pr-checks.yml
       pre_commit_id: null
       script: null
     note: The title is the landed subject only when the repo squash-merges; disable merge commits and rebase merges.
@@ -259,6 +264,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-agent-footer.yml
+        - .github/workflows/reusable-pr-checks.yml
       pre_commit_id: null
       script: null
     note: Needs pull-requests write in the caller; PRs from forks are skipped.
@@ -274,6 +280,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-pr-body.yml
+        - .github/workflows/reusable-pr-checks.yml
       pre_commit_id: null
       script: null
     note: Run it with needs agent-footer; it reads the body live, after the strip.

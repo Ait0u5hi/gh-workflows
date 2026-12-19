@@ -41,6 +41,7 @@ class SelfReferences(unittest.TestCase):
         self.assertEqual(uses, {
             "reusable-content-scan.yml": "$/actions/content-scan",
             "reusable-crossplatform-lint.yml": "$/actions/windows-footguns",
+            "reusable-pr-checks.yml": "$/actions/windows-footguns",
         })
 
     def test_script_checkouts_follow_the_workflows_own_commit(self):
@@ -69,6 +70,9 @@ class ActionlintIgnoresStayNarrow(unittest.TestCase):
             ['property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
         ".github/workflows/reusable-quality-ratchet.yml":
             ['property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
+        ".github/workflows/reusable-pr-checks.yml":
+            ['specifying action "\\$/actions/windows-footguns" in invalid format because ref is missing',
+             'property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
     }
 
     def test_ignore_list_is_exactly_the_self_reference_errors(self):
