@@ -6,6 +6,12 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 
 ## [Unreleased]
 
+### Changed
+- `reusable-osv.yml`: new `code-scanning` input, `auto` by default, skips the
+  SARIF upload to code scanning on private repos. There it needs GitHub
+  Advanced Security and failed every run after about 45 s. `always` keeps the
+  old behaviour; the SARIF artifact is uploaded either way.
+
 ### Added
 - `reusable-auto-merge.yml`: when the default branch requires a merge queue,
   a pull request that passes every gate is added to the queue at its checked
