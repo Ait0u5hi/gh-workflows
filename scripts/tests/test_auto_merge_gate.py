@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Tests for auto-merge-gate.py. Each case changes one fact of a pull request that
 would merge, and must hold it back (or make it wait) for the gate it names."""
+import contextlib
 import copy
 import importlib.util
+import io
 import unittest
 from pathlib import Path
 
@@ -174,6 +176,92 @@ class Glob(unittest.TestCase):
     def test_single_star_stays_in_one_part(self):
         self.assertFalse(amg.glob_to_regex("*.lock").match("a/b.lock"))
         self.assertTrue(amg.glob_to_regex("**/*.lock").match("a/b.lock"))
+
+
+class FakeApi:
+    """Answers the calls main() makes, and records what it was asked to do."""
+    def __init__(self, rules, graphql_reply=None):
+        self.rules, self.graphql_reply, self.done = rules, graphql_reply, []
+
+    def call(self, method, path, body=None):
+        if method == "PUT":
+            self.done.append(("merge", path, body))
+            return {"merged": True}
+        if path == "":
+            return {"default_branch": "main"}
+        if path.endswith("/pulls"):
+            return [{**PR, "state": "open"}]
+        if path.startswith("/pulls/"):
+            return {**PR, "node_id": "PR_node7"}
+        if path.endswith("/status"):
+            return STATUS
+        if path.startswith("/rules/branches/"):
+            return self.rules
+        raise AssertionError(f"unexpected call {method} {path}")
+
+    def pages(self, path, key=None, limit=30):
+        return RUNS if key == "check_runs" else FILES
+
+    def graphql(self, query, variables):
+        self.done.append(("enqueue", query, variables))
+        return self.graphql_reply
+
+
+class MergeQueue(unittest.TestCase):
+    ENV = {"GITHUB_REPOSITORY": REPO, "HEAD_SHA": SHA, "GITHUB_TOKEN": "x"}
+
+    def main_with(self, fake, **env):
+        real = amg.Api
+        amg.Api = lambda *a, **k: fake
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = amg.main({**self.ENV, **env})
+        finally:
+            amg.Api = real
+        return code, out.getvalue()
+
+    def test_queue_rule_is_found_among_other_rules(self):
+        self.assertTrue(amg.queue_required([{"type": "pull_request"}, {"type": "merge_queue"}]))
+        self.assertFalse(amg.queue_required([{"type": "required_status_checks"}]))
+        self.assertFalse(amg.queue_required([]))
+        self.assertFalse(amg.queue_required(None))
+
+    def test_without_a_queue_it_merges_the_checked_head(self):
+        fake = FakeApi([{"type": "required_status_checks"}])
+        code, _ = self.main_with(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.done, [("merge", "/pulls/7/merge", {"merge_method": "merge", "sha": SHA})])
+
+    def test_with_a_queue_it_enqueues_the_checked_head_and_never_merges(self):
+        fake = FakeApi([{"type": "merge_queue"}],
+                       {"data": {"enqueuePullRequest": {"mergeQueueEntry": {"position": 2}}}})
+        code, out = self.main_with(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(fake.done), 1)
+        kind, query, variables = fake.done[0]
+        self.assertEqual(kind, "enqueue")
+        self.assertIn("enqueuePullRequest", query)
+        self.assertEqual(variables, {"id": "PR_node7", "sha": SHA})
+        self.assertIn("position 2", out)
+
+    def test_refused_enqueue_is_a_warning_not_a_red_check(self):
+        fake = FakeApi([{"type": "merge_queue"}],
+                       {"errors": [{"type": "FORBIDDEN", "message": "Resource not accessible"}]})
+        code, out = self.main_with(fake)
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::", out)
+        self.assertIn("pull-requests: write", out)
+        self.assertNotIn("Resource not accessible", out)
+
+    def test_empty_reply_is_not_taken_as_added(self):
+        self.assertFalse(amg.enqueue_message({"data": {"enqueuePullRequest": None}})[0])
+        self.assertFalse(amg.enqueue_message(None)[0])
+
+    def test_dry_run_does_neither(self):
+        fake = FakeApi([{"type": "merge_queue"}])
+        code, out = self.main_with(fake, DRY_RUN="true")
+        self.assertEqual((code, fake.done), (0, []))
+        self.assertIn("merge queue", out)
 
 
 if __name__ == "__main__":

@@ -101,7 +101,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - CI: `reusable-auto-merge.yml`, `actions/auto-merge`
 - Pre-commit: -
 - Script: `scripts/auto-merge-gate.py`
-- Note: Not a check but the merge itself: it never fails a run, it merges or says which gate held the pull request back. The caps and the first protected patterns are the fleet's housekeeping caps and security_touch_patterns. A caller runs on workflow_run and lists every workflow that runs on pull requests. Kill switch: the repository variable AUTO_MERGE_DISABLED = true; opt one pull request out with the label no-auto-merge.
+- Note: Not a check but the merge itself: it never fails a run, it merges or says which gate held the pull request back. The caps and the first protected patterns are the fleet's housekeeping caps and security_touch_patterns. A caller runs on workflow_run and lists every workflow that runs on pull requests. Kill switch: the repository variable AUTO_MERGE_DISABLED = true; opt one pull request out with the label no-auto-merge. When the default branch requires a merge queue it adds the pull request to the queue instead of merging, which needs pull-requests: write.
 
 ### `contributor-check`: Contributor attribution
 

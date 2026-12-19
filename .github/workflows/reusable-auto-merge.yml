@@ -7,6 +7,8 @@
 # branch, checks) are in scripts/auto-merge-gate.py. A merge made with the
 # workflow token starts no other workflow, so the push to the default branch
 # does not run CI again; the pull request's own runs already checked the commit.
+# When the default branch requires a merge queue, it adds the pull request to
+# the queue instead (pull-requests: write), and the queue's own CI run decides.
 name: Reusable Auto-merge
 
 on:
@@ -55,7 +57,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      pull-requests: read
+      pull-requests: write
       checks: read
       statuses: read
     steps:

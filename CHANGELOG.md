@@ -7,6 +7,11 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Added
+- `reusable-auto-merge.yml`: when the default branch requires a merge queue,
+  a pull request that passes every gate is added to the queue at its checked
+  head commit instead of merged directly, which GitHub refuses there. The job
+  now asks for `pull-requests: write`: a caller that bumps its pin grants it
+  (see `templates/auto-merge.yml`).
 - `scripts/push-check.py`: `install --pr-only FILE` refuses a push that changes
   or deletes the main branch of a repository the file lists as taking pull
   requests only, whatever its visibility and however the push is spelled.
