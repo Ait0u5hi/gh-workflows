@@ -1,0 +1,38 @@
+# Copy to <your-repo>/.github/workflows/pr-checks.yml, in place of pr-format.yml and
+# pr-governance.yml.
+#
+# Every pull request check of those two files in one job: agent-footer, pr-title,
+# pr-body, contributor-check, crossplatform-lint, repo-docs and doc-commands. One job
+# takes one runner slot, so on a self-hosted runner the checks no longer queue
+# behind each other or behind the repo's main CI job.
+#
+# NOTE: this is a COPY, not a reference. Editing the template in gh-workflows does NOT
+# reach repos that already copied it.
+name: PR Checks
+
+on:
+  pull_request:
+    # `edited`: a corrected title or body re-runs the checks (see pr-governance.yml).
+    # No branch filter: the checks run on pull requests to any branch, and contributor-check
+    # and the footgun scan diff against the pull request's own base branch.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-checks:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-pr-checks.yml@main
+    with:
+      runs-on: ubuntu-latest   # or self-hosted
+      # doc-paths: 'CONTRIBUTING.md'
+      # skip: 'doc-commands'   # leave a check out while the repo adopts it
+    secrets:
+      forbidden_words: ${{ secrets.PR_FORBIDDEN_WORDS }}

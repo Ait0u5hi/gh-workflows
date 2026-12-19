@@ -1,0 +1,386 @@
+# Reusable: every pull request check of PR Format and PR Governance in ONE job.
+#
+# Why one job: on a self-hosted runner each job takes a runner slot, and a repo with
+# one runner instance runs its jobs one after another. The eight small check jobs
+# (3 to 10 s of work each) waited behind the repo's main CI job for 1.5 to 4 minutes
+# per PR (measured 2026-12-19 across the private repos). Here they share one slot
+# and one checkout.
+#
+# Same checks, same scripts: every step below runs the script of the single-check
+# reusable it names, copied byte for byte. scripts/tests/test_pr_checks.py fails
+# when a copy drifts from its original, so a fix lands in both or the tests go red.
+#
+# Every check step runs even when an earlier one failed (`!cancelled()`), so one
+# run reports every problem; the job fails when any check failed. The step names
+# say which check refused.
+#
+# Order matters for two checks: the agent footer is stripped before the body is
+# read back live from the API (as reusable-pr-body.yml after reusable-agent-footer.yml).
+#
+# The caller grants contents: read and pull-requests: write (the footer strip edits
+# the body). Callers: see templates/pr-checks.yml.
+name: Reusable PR Checks
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label (set to a self-hosted label to move off GitHub-hosted)
+        type: string
+        default: ubuntu-latest
+      base-ref:
+        description: >-
+          Base branch for the contributor and cross-platform checks. Empty (the
+          default) means the pull request's own base branch.
+        type: string
+        default: ''
+      title-types:
+        description: Pipe-separated allowed Conventional-Commit types.
+        type: string
+        default: feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert
+      sections:
+        description: Pipe-separated `## ` headings the body must contain.
+        type: string
+        default: Why|What changes|Evidence|Not verified|AI assistance|Checklist
+      forbidden-words:
+        description: >-
+          Pipe-separated words refused in the title or body. An input is printed in
+          the run log: use it only where the log is private, else the secret.
+        type: string
+        default: ''
+      doc-paths:
+        description: Space-separated markdown files whose commands are checked.
+        type: string
+        default: 'CONTRIBUTING.md'
+      repo-docs-skip:
+        description: Comma-separated required files to waive (e.g. "SECURITY.md").
+        type: string
+        default: ''
+      require-standard-link:
+        description: Require CONTRIBUTING.md to link the shared contribution standard.
+        type: boolean
+        default: true
+      skip:
+        description: >-
+          Space-separated checks to leave out, from: agent-footer pr-title pr-body
+          contributor-check crossplatform-lint repo-docs doc-commands.
+        type: string
+        default: ''
+      allow-untrusted-prs-on-self-hosted:
+        description: >-
+          Allow this job to run code from a fork (or another repository's) PR when
+          runs-on is a self-hosted runner. Only safe on ephemeral, single-use runners.
+        type: boolean
+        default: false
+      tools-ref:
+        description: >-
+          Override for the gh-workflows ref the checker scripts are fetched from. Leave
+          empty: they then come from the same commit as this reusable workflow.
+        type: string
+        default: ''
+    secrets:
+      forbidden_words:
+        description: >-
+          The forbidden-words list as a secret, so the words stay out of a public run
+          log. Words are separated by '|' or a new line.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  pr-checks:
+    name: PR checks
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # From reusable-crossplatform-lint.yml. It guards the whole job here, since
+      # the job checks out the pull request's code: when it refuses, no step that
+      # reads the checkout runs. Runs before any checkout.
+      - name: Refuse untrusted PR code on a self-hosted runner
+        id: guard
+        if: ${{ runner.environment == 'self-hosted' && !inputs.allow-untrusted-prs-on-self-hosted }}
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.event.workflow_run.head_repository.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request* | workflow_run)
+              # A deleted head repo gives an empty HEAD_REPO: treated as foreign.
+              head=$(printf '%s' "$HEAD_REPO" | tr '[:upper:]' '[:lower:]')
+              this=$(printf '%s' "$THIS_REPO" | tr '[:upper:]' '[:lower:]')
+              if [ "$head" != "$this" ]; then
+                echo "::error::refusing PR code from ${HEAD_REPO:-a deleted repo} on a self-hosted runner"
+                echo "Use ephemeral runners and set allow-untrusted-prs-on-self-hosted to opt in."
+                exit 1
+              fi
+              ;;
+            issue_comment)
+              echo "::error::refusing comment-triggered PR code on a self-hosted runner"
+              exit 1
+              ;;
+          esac
+
+      - name: "agent-footer: strip the footer lines"
+        id: strip
+        # !cancelled(): when the guard refuses, the body is still stripped, so pr-body
+        # does not add a second, spurious error about the footer.
+        if: >-
+          ${{ !cancelled() &&
+          !contains(format(' {0} ', inputs.skip), ' agent-footer ') &&
+          github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          python3 -I /dev/fd/3 3<<'PY' < "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/new.md"
+          import re
+          import sys
+
+          body = sys.stdin.read()
+          lines = [
+              r"_Generated by \[Claude Code\]\(https://claude\.ai/code[^)\s]*\)_",
+              "\U0001f916 Generated with \\[Claude Code\\]\\(https://claude\\.com/claude-code\\)",
+              r"https://claude\.ai/code/session_[A-Za-z0-9]+",
+              r"_Requested by .{1,200}? · \[project thread\]\(https://claude\.ai/code/project/[^)\s]*\)_",
+          ]
+          out = body
+          for pat in lines:
+              # an optional rule line just above a footer goes with it
+              out = re.sub(r"(?m)(?:^---[ \t]*\n)?^[ \t]*" + pat + r"[ \t]*(?:\n|\Z)", "", out)
+          if out != body:
+              out = re.sub(r"\n{3,}", "\n\n", out).rstrip() + "\n"
+          sys.stdout.write(out)
+          PY
+          if cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/new.md"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No agent footer in the body."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            diff "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/new.md" || true
+          fi
+      - name: "agent-footer: write the body back"
+        if: steps.strip.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api -X PATCH "repos/${REPO}/pulls/${PR_NUMBER}" -F "body=@${RUNNER_TEMP}/new.md" --jq '.html_url'
+
+      - name: "pr-title: conventional PR title"
+        if: ${{ !cancelled() && !contains(format(' {0} ', inputs.skip), ' pr-title ') }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          TYPES: ${{ inputs.title-types }}
+        run: |
+          set -uo pipefail
+          # <type>[optional (scope)][optional !]: <subject>
+          pattern="^(${TYPES})(\([a-z0-9._-]+\))?!?: .+"
+          if printf '%s' "$PR_TITLE" | grep -qiE "$pattern"; then
+            echo "PR title OK: $PR_TITLE"
+          else
+            echo "::error::PR title is not a Conventional Commit: '$PR_TITLE'"
+            echo "Expected: <type>(optional-scope): subject"
+            echo "Allowed types: ${TYPES//|/, }"
+            exit 1
+          fi
+
+      - name: "pr-body: read the live title and body"
+        id: read-body
+        if: >-
+          ${{ !cancelled() &&
+          !contains(format(' {0} ', inputs.skip), ' pr-body ') &&
+          github.event.pull_request.user.login != 'dependabot[bot]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$API/repos/$REPO/pulls/$NUMBER" > "$RUNNER_TEMP/pr.json"
+      - name: "pr-body: PR body format"
+        id: check
+        if: ${{ !cancelled() && steps.read-body.outcome == 'success' }}
+        env:
+          SECTIONS: ${{ inputs.sections }}
+          FORBIDDEN: ${{ inputs.forbidden-words }}
+          FORBIDDEN_SECRET: ${{ secrets.forbidden_words }}
+        run: |
+          set -euo pipefail
+          python3 -I /dev/fd/3 3<<'PY' < "$RUNNER_TEMP/pr.json"
+          import json
+          import os
+          import re
+          import sys
+
+          pr = json.load(sys.stdin)
+          title = pr.get("title") or ""
+          body = pr.get("body") or ""
+          problems = []
+          headings = {m.strip().lower() for m in re.findall(r"(?m)^##[ \t]+(.+?)[ \t]*$", body)}
+          for name in filter(None, os.environ.get("SECTIONS", "").split("|")):
+              if name.strip().lower() not in headings:
+                  problems.append(f"missing section '## {name.strip()}' (use the PR template)")
+          if re.search(r"claude\.ai/", body, re.I):
+              problems.append("a claude.ai link (chat and session links stay out of PRs)")
+          # One list from the input and the secret; '|' or a new line between words.
+          words = [w.strip() for k in ("FORBIDDEN", "FORBIDDEN_SECRET")
+                   for w in re.split(r"[|\r\n]", os.environ.get(k, ""))]
+          words = [w for w in words if w]
+          for word in words:
+              pat = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
+              for where, text in (("title", title), ("body", body)):
+                  if pat.search(text):
+                      problems.append(f"a forbidden word in the {where}")
+          for p in problems:
+              print(f"::error title=PR body format::{p}")
+          if problems:
+              print(f"{len(problems)} problem(s); see docs/CONTRIBUTION-STANDARD.md section 7 in Ait0u5hi/gh-workflows")
+              sys.exit(1)
+          if not words:
+              print("No forbidden words given (none passed, or a fork or Dependabot run without secrets): sections and links checked only")
+          print("PR body follows the format")
+          PY
+
+      - name: Check out the calling repo
+        if: ${{ !cancelled() && steps.guard.outcome != 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # full history: contributor emails and the changed-file diff
+          persist-credentials: false
+
+      - name: Fetch the checkers from gh-workflows
+        if: ${{ !cancelled() && steps.guard.outcome != 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ inputs.tools-ref || job.workflow_sha }}
+          path: .gh-workflows-tools
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: false
+
+      - name: "contributor-check: unmapped contributor emails"
+        if: >-
+          ${{ !cancelled() &&
+          steps.guard.outcome != 'failure' &&
+          !contains(format(' {0} ', inputs.skip), ' contributor-check ') }}
+        env:
+          BASE_REF: ${{ inputs.base-ref || github.base_ref || 'main' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || 'HEAD' }}
+        run: |
+          set -euo pipefail
+          if ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+            echo "::error::the PR head commit is not in this checkout"
+            echo "Call this reusable from a pull_request trigger: pull_request_target checks out"
+            echo "the base branch, which never contains a fork's commits."
+            exit 1
+          fi
+          MERGE_BASE=$(git merge-base "origin/${BASE_REF}" "${HEAD_SHA}")
+          # Merge commits included: a merge commit can carry arbitrary changes,
+          # so its author is checked like any other.
+          NEW_EMAILS=$(git log "${MERGE_BASE}..${HEAD_SHA}" --format='%ae' | sort -u)
+          if [ -z "$NEW_EMAILS" ]; then
+            echo "No new commits to check."; exit 0
+          fi
+
+          # Exact addresses only: a substring match let e.g.
+          # x@anthropic.com.evil.io or dependabot@evil.io through.
+          EXEMPT_EXACT=(
+            noreply@github.com            # commits made in the GitHub web UI
+            noreply@anthropic.com         # Claude
+            cursoragent@cursor.com        # Cursor agent
+          )
+          # GitHub id+login noreply addresses (incl. [bot] accounts such as
+          # 49699333+dependabot[bot]@...) resolve to a real account. Anchored.
+          NOREPLY_RE='^[0-9]+\+[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$'
+          # The email is used as a file name below: no path separators, no
+          # whitespace, no leading dot, exactly one @ (rejects ../../LICENSE).
+          VALID_RE='^[^/\\@[:space:].][^/\\@[:space:]]*@[^/\\@[:space:]]+$'
+
+          missing=()
+          while IFS= read -r email; do
+            exempt=false
+            for e in "${EXEMPT_EXACT[@]}"; do
+              [ "$email" = "$e" ] && exempt=true
+            done
+            $exempt && continue
+            if [[ "$email" =~ $NOREPLY_RE ]]; then
+              continue
+            fi
+            if ! [[ "$email" =~ $VALID_RE ]]; then
+              missing+=("$email|(not a usable email address)")
+              continue
+            fi
+            # VALID_RE already rules out path-shaped emails; a symlinked
+            # mapping (an alias address) is fine.
+            if [ -f "contributors/emails/${email}" ]; then
+              continue
+            fi
+            author=$(git log "${MERGE_BASE}..${HEAD_SHA}" --author="$email" --format='%an' -1 -F)
+            missing+=("$email|($author)")
+          done <<< "$NEW_EMAILS"
+
+          if [ "${#missing[@]}" -gt 0 ]; then
+            # printf '%s', never echo -e: names and emails are commit
+            # metadata the PR author controls, and an interpreted \n would
+            # let them start a log line with a workflow command.
+            echo ""
+            echo "New contributor email(s) without a mapping:"
+            for m in "${missing[@]}"; do
+              printf '  %s %s\n' "${m%%|*}" "${m#*|}" | tr -d '\r'
+            done
+            echo ""
+            echo "Add a mapping file:"
+            for m in "${missing[@]}"; do
+              printf '    python3 scripts/add_contributor.py %s <github-username>\n' "${m%%|*}"
+            done
+            echo ""
+            echo "Find a login for an email:  gh api 'search/users?q=EMAIL+in:email' --jq '.items[0].login'"
+            exit 1
+          fi
+          echo "All contributor emails are mapped."
+
+      - name: "crossplatform-lint: Windows footguns"
+        if: >-
+          ${{ !cancelled() &&
+          steps.guard.outcome != 'failure' &&
+          !contains(format(' {0} ', inputs.skip), ' crossplatform-lint ') }}
+        # `$/` = this repository at the commit this reusable workflow runs from.
+        uses: $/actions/windows-footguns
+        with:
+          base-ref: ${{ inputs.base-ref || github.base_ref || 'main' }}
+
+      - name: "repo-docs: required contribution docs"
+        if: ${{ !cancelled() && steps.guard.outcome != 'failure' && !contains(format(' {0} ', inputs.skip), ' repo-docs ') }}
+        env:
+          SKIP: ${{ inputs.repo-docs-skip }}
+          REQUIRE_LINK: ${{ inputs.require-standard-link }}
+        run: |
+          set -uo pipefail
+          args=(--skip "$SKIP")
+          if [ "$REQUIRE_LINK" != "true" ]; then
+            args+=(--no-require-link)
+          fi
+          python3 .gh-workflows-tools/scripts/check-repo-docs.py . "${args[@]}"
+
+      - name: "doc-commands: documented commands are runnable"
+        if: ${{ !cancelled() && steps.guard.outcome != 'failure' && !contains(format(' {0} ', inputs.skip), ' doc-commands ') }}
+        env:
+          DOC_PATHS: ${{ inputs.doc-paths }}
+        run: |
+          set -uo pipefail
+          # Word-splitting is intentional: the input is a space-separated path list.
+          # shellcheck disable=SC2086
+          python3 .gh-workflows-tools/scripts/check-doc-commands.py $DOC_PATHS

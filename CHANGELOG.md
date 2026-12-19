@@ -7,6 +7,12 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Added
+- `reusable-pr-checks.yml` and `templates/pr-checks.yml`: every check of PR
+  Format and PR Governance (agent-footer, pr-title, pr-body, contributor-check,
+  crossplatform-lint, repo-docs, doc-commands) in one job, so a self-hosted
+  runner gives them one slot instead of eight. Each step runs the same script
+  as its single-check reusable; `scripts/tests/test_pr_checks.py` fails when a
+  copy drifts. `skip:` leaves a check out by name.
 - `reusable-auto-merge.yml`: when the default branch requires a merge queue,
   a pull request that passes every gate is added to the queue at its checked
   head commit instead of merged directly, which GitHub refuses there. The job

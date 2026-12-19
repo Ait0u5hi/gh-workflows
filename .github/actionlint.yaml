@@ -32,3 +32,7 @@ paths:
   .github/workflows/reusable-quality-ratchet.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type \{check_run_id'
+  .github/workflows/reusable-pr-checks.yml:
+    ignore:
+      - 'specifying action "\$/actions/windows-footguns" in invalid format because ref is missing'
+      - 'property "workflow_(repository|sha)" is not defined in object type \{check_run_id'
