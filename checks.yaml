@@ -240,6 +240,26 @@ checks:
       script: scripts/check-repo-docs.py
     note: Presence only, by design; content quality stays advisory.
 
+  - id: repo-standard
+    title: The repository standard
+    refuses: >-
+      A repo missing a standard file (the repo-docs set plus CODEOWNERS and
+      dependabot.yml), still holding a template placeholder, or not running a
+      required check (public-scan, the PR checks, and osv and quality-ratchet
+      for Python)
+    red_case: none-yet
+    mode: enforce
+    entry_points:
+      ci: []
+      pre_commit_id: null
+      script: scripts/repo-standard.py
+    note: >-
+      `repo-standard.py init ROOT` starts a repo from the standard: it copies the
+      files and caller workflows from templates/, pins every reusable to this
+      checkout's commit and never overwrites a file. `check ROOT` reads the
+      workflows through checks_matrix.py. Run both when a repo is created and
+      `check` before its first push; no CI entry point yet.
+
   - id: pr-title
     title: Conventional-Commit PR title
     refuses: A PR title that is not a Conventional Commit
