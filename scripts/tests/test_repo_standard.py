@@ -7,6 +7,7 @@ refused; `init` never overwrites or writes through a link, pins every reusable t
 templates' notes carried.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -24,9 +25,13 @@ PR_CHECKS = ("pr-title", "pr-body", "agent-footer", "contributor-check", "window
 SKIP_NAME = {"windows-footguns": "crossplatform-lint"}
 
 
+# No git configuration from the machine: a global user.email would change what init maps.
+ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def run(*args):
     return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True,
-                          encoding="utf-8", timeout=120, check=False)
+                          encoding="utf-8", timeout=120, check=False, env=ENV)
 
 
 def write_placeholders(root: Path):
@@ -330,9 +335,37 @@ class RepoStandard(unittest.TestCase):
         self.assertEqual((self.root / "contributors" / "emails" / "dev@example.com").read_text(encoding="utf-8"),
                          "# maintainer\ndev-login\n")
 
+    def test_init_refuses_an_email_that_is_not_one(self):
+        r = run("init", self.root, "--ref", "HEAD", "--email", "../../escaped/x")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertFalse((self.root.parent / "escaped").exists())
+
+    def test_init_maps_a_noreply_email_from_git_but_not_another(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, timeout=30, env=ENV)
+        subprocess.run(["git", "-C", str(self.root), "config", "user.email", "person@example.com"], check=True,
+                       timeout=30, env=ENV)
+        self.init()
+        self.assertFalse((self.root / "contributors").exists())
+        subprocess.run(["git", "-C", str(self.root), "config", "user.email", "dev@users.noreply.github.com"],
+                       check=True, timeout=30, env=ENV)
+        self.init()
+        self.assertTrue((self.root / "contributors" / "emails" / "dev@users.noreply.github.com").is_file())
+
+    def test_init_keeps_an_existing_mapping_and_lists_a_missing_one(self):
+        r = self.init()
+        self.assertIn("contributors/emails/<commit email>", r.stdout)
+        mapping = self.root / "contributors" / "emails" / "dev@example.com"
+        mapping.parent.mkdir(parents=True)
+        mapping.write_text("ours\n", encoding="utf-8")
+        r = self.init("--email", "dev@example.com")
+        self.assertEqual(mapping.read_text(encoding="utf-8"), "ours\n")
+        self.assertIn("kept   contributors/emails/dev@example.com", r.stdout)
+
     def test_a_ref_without_the_templates_is_one_line(self):
         r = run("init", self.root, "--ref", "HEAD~999999")
-        self.assertEqual(r.returncode, 1)
+        self.assertIn(r.returncode, (1,))
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
     def test_bad_usage(self):

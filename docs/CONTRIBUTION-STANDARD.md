@@ -20,7 +20,7 @@ python3 scripts/repo-standard.py check path/to/new-repo    # must pass before th
 ```
 
 `init` adds CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CODEOWNERS, the pull request and issue templates,
-Dependabot, the zizmor config and the caller workflows (PR checks, public scan, dependency review, CodeQL, and OSV
+Dependabot, the zizmor config, a contributor mapping for a noreply commit email, and the caller workflows (PR checks, public scan, dependency review, CodeQL, and OSV
 and the quality ratchet for Python). It copies them from this library's `origin/main` and pins each reusable to
 that commit. It never overwrites a file, in any place GitHub reads it. Then it lists what is left by hand:
 placeholders, a licence, the `PRIVATE_NAMES` and `PR_FORBIDDEN_WORDS` repository secrets, the ratchet baseline,

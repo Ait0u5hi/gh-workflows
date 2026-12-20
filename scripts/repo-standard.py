@@ -218,11 +218,17 @@ def placeholders(text: str, known: set[str] | None = None) -> list[str]:
     return sorted("{{" + n + "}}" for n in found)
 
 
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
 def repo_email(root: Path) -> str:
+    """The repo's commit email, only when it is a GitHub noreply address: any other one would become a file name in
+    a repo that may be public, so it is left to the author to map by hand."""
     out = subprocess.run(["git", "-C", str(root), "config", "user.email"], capture_output=True, text=True,
                          encoding="utf-8", timeout=30, check=False)
     email = out.stdout.strip()
-    return email if out.returncode == 0 and re.fullmatch(r"[^\s/@]+@[^\s/@]+", email) else ""
+    ok = out.returncode == 0 and EMAIL.fullmatch(email) and email.endswith("@users.noreply.github.com")
+    return email if ok else ""
 
 
 def cmd_init(a) -> int:
@@ -245,6 +251,9 @@ def cmd_init(a) -> int:
         kept.append(CODEOWNERS[0])
     else:
         writes.append((CODEOWNERS[0], CODEOWNERS_TEXT))
+    if a.email and not EMAIL.fullmatch(a.email):
+        print(f"repo-standard: --email {a.email!r} is not an email address; nothing was written", file=sys.stderr)
+        return 1
     email = a.email or repo_email(root)
     if email:  # the contributor check reads the caller repo's own mapping
         mapping = f"contributors/emails/{email}"
@@ -254,10 +263,13 @@ def cmd_init(a) -> int:
             writes.append((mapping, f"# maintainer\n{a.login}\n"))
     else:
         todo.append("contributors/emails/<commit email>: map each author email to a login (the contributor check "
-                    "refuses unmapped authors); pass --email to have init write it")
+                    "refuses unmapped authors); init maps only a noreply address by itself, or the one --email names")
     # Check every destination before writing any, so a blocked path never leaves half a setup.
     for target, _ in writes:
         dest = root / target
+        if root not in dest.resolve().parents:
+            print(f"repo-standard: {target} would land outside the repo; nothing was written", file=sys.stderr)
+            return 1
         for parent in [p for p in dest.parents if p != root and root in p.parents]:
             if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
                 print(f"repo-standard: {parent.relative_to(root)} is in the way of {target}; nothing was written",
