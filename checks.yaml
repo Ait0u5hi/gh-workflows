@@ -245,9 +245,11 @@ checks:
     refuses: >-
       A repo missing a standard file (the repo-docs set plus CODEOWNERS and
       dependabot.yml), still holding a template placeholder, or not running a
-      required check (public-scan, the PR checks, and osv and quality-ratchet
-      for Python)
-    red_case: none-yet
+      required check on pull requests in blocking mode (public-scan, the PR
+      checks, and osv and quality-ratchet for Python)
+    red_case: >-
+      a repo set up by copying another repo's files lacked the code of conduct,
+      CODEOWNERS and five required checks (2026-12)
     mode: enforce
     entry_points:
       ci: []
@@ -256,9 +258,12 @@ checks:
     note: >-
       `repo-standard.py init ROOT` starts a repo from the standard: it copies the
       files and caller workflows from templates/, pins every reusable to this
-      checkout's commit and never overwrites a file. `check ROOT` reads the
-      workflows through checks_matrix.py. Run both when a repo is created and
-      `check` before its first push; no CI entry point yet.
+      library's origin/main commit and never overwrites a file. `check ROOT` reads
+      the workflows through checks_matrix.py, and does not count a check that is
+      switched off (`if:`, `continue-on-error`, pr-checks `skip:`), called from
+      another owner, or not run on pull_request. Run `init` when a repo is created
+      and `check` before its first push; no CI entry point yet, so it appears as
+      not run in every repo's matrix.
 
   - id: pr-title
     title: Conventional-Commit PR title
