@@ -6,8 +6,9 @@
 
 `init` copies every standard file this library ships into ROOT and never overwrites a file that is already
 there, in any of the places GitHub accepts it: CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CODEOWNERS, the pull
-request and issue templates, Dependabot, the zizmor config, and the caller workflows (PR checks, public scan,
-dependency review, CodeQL, and OSV and the quality ratchet for a Python repo). The files come from this
+request and issue templates, Dependabot, the zizmor config, a contributor mapping for the repo's commit email, and
+the caller workflows (PR checks, public scan, dependency review, CodeQL, and OSV and the quality ratchet for a Python
+repo). The files come from this
 library's `origin/main` commit and every reusable-workflow reference is pinned to that commit, so what is copied
 is what is pinned, and the pin is a commit GitHub has. It then lists what is left to do by hand: placeholders
 (`{{...}}`), the licence, repository secrets, workflows the new ones replace, the ratchet baseline.
@@ -45,7 +46,7 @@ OWNER = "Ait0u5hi"
 STANDARD_URL = "gh-workflows/blob/main/docs/CONTRIBUTION-STANDARD.md"
 REUSABLE_REF = re.compile(r"(Ait0u5hi/gh-workflows/\.github/workflows/reusable-[\w-]+\.yml)@[\w.\-]+")
 USES = re.compile(r"^(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/(?P<path>[^@]+)@(?P<ref>\S+)$")
-GOOD_REF = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64}|v\d+|main)$")
+GOOD_REF = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64}|v2|main)$")  # a commit, or the current major or main
 PLACEHOLDER = re.compile(r"\{\{[A-Z][A-Z_]*[^}]*\}\}")
 FENCE = re.compile(r"^(```|~~~).*?^\1", re.DOTALL | re.MULTILINE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -161,7 +162,10 @@ def library_commit(ref: str = "origin/main") -> str:
 
 
 def template_text(sha: str, template: str) -> str:
-    return git("show", f"{sha}:templates/{template}")
+    try:
+        return git("show", f"{sha}:templates/{template}")
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        raise SystemExit(f"repo-standard: commit {sha[:12]} has no templates/{template} ({exc})") from None
 
 
 def contact_default(sha: str) -> str:
@@ -191,8 +195,34 @@ def render(text: str, sha: str, contact: str, name: str) -> str:
     return text
 
 
-def placeholders(text: str) -> list[str]:
-    return sorted({p.split(":")[0].rstrip("}") + "}}" for p in PLACEHOLDER.findall(FENCE.sub("", text))})
+def template_names() -> set[str]:
+    """The placeholder names the templates use, such as SETUP_COMMANDS."""
+    names = set()
+    for path in (LIBRARY / "templates").rglob("*"):
+        if path.is_file():
+            names |= {_name(p) for p in PLACEHOLDER.findall(path.read_text(encoding="utf-8", errors="replace"))}
+    return names
+
+
+def _name(found: str) -> str:
+    return found[2:].split(":")[0].split("}")[0].strip()
+
+
+def placeholders(text: str, known: set[str] | None = None) -> list[str]:
+    """Placeholders left in the text: a name a template uses counts anywhere, even in a code block (the
+    CONTRIBUTING template keeps two there); any other {{NAME}} counts only outside code blocks, where a doc
+    example cannot be."""
+    known = template_names() if known is None else known
+    found = {_name(p) for p in PLACEHOLDER.findall(text) if _name(p) in known}
+    found |= {_name(p) for p in PLACEHOLDER.findall(FENCE.sub("", text))}
+    return sorted("{{" + n + "}}" for n in found)
+
+
+def repo_email(root: Path) -> str:
+    out = subprocess.run(["git", "-C", str(root), "config", "user.email"], capture_output=True, text=True,
+                         encoding="utf-8", timeout=30, check=False)
+    email = out.stdout.strip()
+    return email if out.returncode == 0 and re.fullmatch(r"[^\s/@]+@[^\s/@]+", email) else ""
 
 
 def cmd_init(a) -> int:
@@ -215,6 +245,16 @@ def cmd_init(a) -> int:
         kept.append(CODEOWNERS[0])
     else:
         writes.append((CODEOWNERS[0], CODEOWNERS_TEXT))
+    email = a.email or repo_email(root)
+    if email:  # the contributor check reads the caller repo's own mapping
+        mapping = f"contributors/emails/{email}"
+        if taken(root, mapping):
+            kept.append(mapping)
+        else:
+            writes.append((mapping, f"# maintainer\n{a.login}\n"))
+    else:
+        todo.append("contributors/emails/<commit email>: map each author email to a login (the contributor check "
+                    "refuses unmapped authors); pass --email to have init write it")
     # Check every destination before writing any, so a blocked path never leaves half a setup.
     for target, _ in writes:
         dest = root / target
@@ -284,11 +324,15 @@ def workflow_facts(matrix, root: Path) -> dict:
             if not m or m.group("repo").lower() != "gh-workflows":
                 continue
             entry = m.group("path").rsplit("/", 1)[-1]
-            if m.group("owner") == OWNER and GOOD_REF.match(m.group("ref")):
+            if m.group("owner").lower() == OWNER.lower() and GOOD_REF.match(m.group("ref")):
                 calls.add(entry)
             if entry == "reusable-pr-checks.yml" and isinstance(given, dict):
-                skipped |= set(str(given.get("skip") or "").split())
-                if str(given.get("repo-docs-skip") or "").strip():
+                skip, docs_skip = str(given.get("skip") or ""), str(given.get("repo-docs-skip") or "")
+                if "${{" in skip:  # decided at run time: nothing it could switch off counts
+                    skipped |= {"agent-footer", "pr-title", "pr-body", "contributor-check", "crossplatform-lint",
+                                "repo-docs", "doc-commands"}
+                skipped |= set(skip.split())
+                if docs_skip.strip():
                     skipped.add("repo-docs")
         facts[rel] = {"pull_request": on_pull_request(data), "calls": calls, "skipped": skipped}
     return facts
@@ -324,9 +368,10 @@ def gaps(root: Path) -> dict:
         missing_files.append("CONTRIBUTING.md: does not link the shared contribution standard")
     scanned = {"README.md": []}
     scanned.update({name: others for name, (_t, others) in {**BASE_FILES, **PYTHON_FILES}.items()})
+    known = template_names()
     for name, others in scanned.items():
         path = present(root, name, others)
-        if path and placeholders(path.read_text(encoding="utf-8", errors="replace")):
+        if path and placeholders(path.read_text(encoding="utf-8", errors="replace"), known):
             missing_files.append(f"{path.relative_to(root).as_posix()}: still holds a template placeholder; write it")
     needed = {**REQUIRED_CHECKS, **(PYTHON_CHECKS if python else {})}
     missing_checks = []
@@ -377,6 +422,8 @@ def main(argv=None) -> int:
     p.add_argument("--contact", help="code of conduct contact address (default: the one in this library's)")
     p.add_argument("--python", action="store_true", help="add the Python workflows even with no .py file yet")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--email", help="the commit email to map in contributors/emails/ (default: the repo's git user.email)")
+    p.add_argument("--login", default=OWNER, help=f"the GitHub login that email maps to (default: {OWNER})")
     p.add_argument("--ref", default="origin/main",
                    help="the gh-workflows commit to copy from and pin to (default: origin/main, which GitHub has)")
     p.set_defaults(func=cmd_init)

@@ -286,6 +286,55 @@ class RepoStandard(unittest.TestCase):
         self.init()
         self.assertNotIn(b"\r\n", (self.root / "SECURITY.md").read_bytes())
 
+    def test_writing_only_the_listed_to_dos_is_enough(self):
+        (self.root / "app.py").write_text("x = 1\n", encoding="utf-8")
+        r = self.init()
+        listed = re.findall(r"^  (\S+): write (\{\{[A-Z_]+\}\})$", r.stdout, re.MULTILINE)
+        self.assertIn(("CONTRIBUTING.md", "{{SETUP_COMMANDS}}"), listed)  # kept in a code block by the template
+        for rel, name in listed:
+            path = self.root / rel
+            text = path.read_text(encoding="utf-8")
+            path.write_text(re.sub(r"\{\{" + name[2:-2] + r"(:[^}]*)?\}\}", "written", text), encoding="utf-8")
+        (self.root / "LICENSE").write_text("licence\n", encoding="utf-8")
+        code, out = self.check()
+        self.assertEqual((code, out["missing_files"]), (0, []))
+        self.assertNotIn("{{", (self.root / "CONTRIBUTING.md").read_text(encoding="utf-8"))
+
+    def test_a_template_placeholder_in_a_code_block_is_refused(self):
+        self.started()
+        self.edit("CONTRIBUTING.md", "## Build and test", "## Build and test\n\n```bash\n{{VERIFY_COMMAND}}\n```\n")
+        self.assertEqual(self.gap_names(self.check()[1]), ["CONTRIBUTING.md"])
+
+    def test_a_skip_decided_at_run_time_counts_as_off(self):
+        self.started()
+        self.edit(".github/workflows/pr-checks.yml", "      runs-on: ubuntu-latest",
+                  "      runs-on: ubuntu-latest\n      skip: ${{ vars.SKIP }}")
+        self.assertEqual(set(self.gap_names(self.check()[1])), set(PR_CHECKS))
+
+    def test_the_owner_in_another_case_counts(self):
+        self.started()
+        wf = self.root / ".github" / "workflows" / "public-scan.yml"
+        wf.write_text(wf.read_text(encoding="utf-8").replace("Ait0u5hi/gh-workflows", "ait0u5hi/gh-workflows"),
+                      encoding="utf-8")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_an_old_major_tag_does_not_count(self):
+        self.started()
+        wf = self.root / ".github" / "workflows" / "public-scan.yml"
+        wf.write_text(re.sub(r"(reusable-public-scan\.yml)@\S+", r"\1@v1", wf.read_text(encoding="utf-8")),
+                      encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), ["public-scan"])
+
+    def test_init_maps_the_commit_email(self):
+        self.init("--email", "dev@example.com", "--login", "dev-login")
+        self.assertEqual((self.root / "contributors" / "emails" / "dev@example.com").read_text(encoding="utf-8"),
+                         "# maintainer\ndev-login\n")
+
+    def test_a_ref_without_the_templates_is_one_line(self):
+        r = run("init", self.root, "--ref", "HEAD~999999")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+
     def test_bad_usage(self):
         self.assertEqual(run("check", self.root / "nope").returncode, 2)
 
