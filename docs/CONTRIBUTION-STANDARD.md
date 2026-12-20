@@ -20,10 +20,15 @@ python3 scripts/repo-standard.py check path/to/new-repo    # must pass before th
 ```
 
 `init` adds CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CODEOWNERS, the pull request and issue templates,
-Dependabot and the caller workflows (PR checks, public scan, dependency review, CodeQL, and OSV and the
-quality ratchet for Python), each reusable pinned to a commit. Write the placeholders it lists and add
-a licence; `check` refuses the repo until then. Run `check` again on an existing repo to find what it
-lacks. Copying another repo's setup is not a substitute: it carries that repo's gaps with it.
+Dependabot, the zizmor config and the caller workflows (PR checks, public scan, dependency review, CodeQL, and OSV
+and the quality ratchet for Python). It copies them from this library's `origin/main` and pins each reusable to
+that commit. It never overwrites a file, in any place GitHub reads it. Then it lists what is left by hand:
+placeholders, a licence, the `PRIVATE_NAMES` and `PR_FORBIDDEN_WORDS` repository secrets, the ratchet baseline,
+and any `pr-format.yml` or `pr-governance.yml` that `pr-checks.yml` replaces. `check` refuses the repo until the
+files are there and the required checks run on pull requests in a mode that can fail them. Run `check` on an
+existing repo to find what it lacks. Copying another repo's setup is not a substitute: it carries that repo's gaps
+with it. The defaults (the CODEOWNERS entry, the conduct contact) are this library's maintainer's; pass `--contact`
+and edit CODEOWNERS for a repo someone else maintains.
 
 ## 1. Contribution priorities
 
