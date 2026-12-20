@@ -9,6 +9,22 @@ PR, a Conventional-Commit title, and evidence a reviewer can re-run in one line.
 
 ---
 
+## Starting a new repository
+
+A new repository starts from the standard, before its first commit of code. From a clone of this
+library:
+
+```bash
+python3 scripts/repo-standard.py init path/to/new-repo     # copies what is missing, never overwrites
+python3 scripts/repo-standard.py check path/to/new-repo    # must pass before the first push
+```
+
+`init` adds CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CODEOWNERS, the pull request and issue templates,
+Dependabot and the caller workflows (PR checks, public scan, dependency review, CodeQL, and OSV and the
+quality ratchet for Python), each reusable pinned to a commit. Write the placeholders it lists and add
+a licence; `check` refuses the repo until then. Run `check` again on an existing repo to find what it
+lacks. Copying another repo's setup is not a substitute: it carries that repo's gaps with it.
+
 ## 1. Contribution priorities
 
 Roughly the order things get attention:
