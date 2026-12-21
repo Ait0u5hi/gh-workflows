@@ -161,6 +161,14 @@ class RepoStandard(unittest.TestCase):
         (self.root / "docs").symlink_to(outside, target_is_directory=True)
         self.assertEqual(self.gap_names(self.check()[1]), ["SECURITY.md"])
 
+    def test_pr_template_names_differ_only_in_case_and_share_a_place(self):
+        self.started()
+        good = self.root / ".github" / "PULL_REQUEST_TEMPLATE.md"
+        (self.root / "PULL_REQUEST_TEMPLATE.md").write_bytes(good.read_bytes())
+        good.unlink()
+        (self.root / ".github" / "pull_request_template.md").write_text("", encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), [".github/PULL_REQUEST_TEMPLATE.md"])
+
     def test_a_placeholder_left_in_is_refused(self):
         self.started()
         path = self.root / "SECURITY.md"

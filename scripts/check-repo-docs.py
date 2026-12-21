@@ -14,7 +14,8 @@ downstream scored a prefix while reporting green. A presence check that passes o
 is worse than no check, so this one never partially reads a file.
 
 CONTRIBUTING, CODE_OF_CONDUCT and SECURITY count in any place GitHub reads them (.github/, the root or
-docs/, in that order); the first place that holds one is the one GitHub shows, and the one checked. LICENSE and the pull request template do not move.
+docs/, in that order); the first place that holds one is the one GitHub shows, and the one checked.
+LICENSE and the pull request template do not move.
 
 Exit 0 = all required docs present. Exit 1 = something missing. Exit 2 = bad usage.
 """
