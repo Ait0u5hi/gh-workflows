@@ -180,4 +180,4 @@ jobs:
         with:
           name: coverage-python-${{ matrix.python-version }}
           path: coverage.xml
-          retention-days: 5
+          retention-days: 3

@@ -7,6 +7,8 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Changed
+- `reusable-osv.yml` and `reusable-python-ci.yml`: their artifacts (the SARIF file and
+  coverage) are kept 3 days instead of 5. Nothing reads them after the run.
 - `reusable-osv.yml`: new `code-scanning` input, `auto` by default, skips the
   SARIF upload to code scanning on private repos. There it needs GitHub
   Advanced Security and failed every run after about 45 s. `always` keeps the
@@ -14,6 +16,10 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
   uploading. An unknown value fails the job. The SARIF artifact is uploaded either way.
 
 ### Added
+- `reusable-artifact-cleanup.yml`, `scripts/artifact-cleanup.py` and
+  `templates/artifact-cleanup.yml`: delete a repo's old Actions artifacts, keeping the
+  newest of each kind, so builds uploaded on every push stop filling the account's
+  shared Actions storage. Tested in `scripts/tests/test_artifact_cleanup.py`.
 - `reusable-pr-checks.yml` and `templates/pr-checks.yml`: every check of PR
   Format and PR Governance (agent-footer, pr-title, pr-body, contributor-check,
   crossplatform-lint, repo-docs, doc-commands) in one job, so a self-hosted

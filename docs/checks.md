@@ -49,6 +49,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 | `node-ci` | A Node package whose install or build fails (and typecheck or tests, when the caller turns them on) | enforce | `reusable-node-ci.yml` | - | - |
 | `go-ci` | A Go module that fails go build, go vet or go test (and golangci-lint, when the caller turns it on) | enforce | `reusable-go-ci.yml` | - | - |
 | `deep-lint` | Files that fail super-linter's ruff, YAML, Actions, bash or markdown linters | enforce | `reusable-deep-lint.yml` | - | - |
+| `artifact-cleanup` | Nothing: it deletes every unexpired artifact except the newest of each kind (the name without a trailing -<number>), and fails only when a delete fails | report | `reusable-artifact-cleanup.yml` | - | `scripts/artifact-cleanup.py` |
 | `release-notes` | A release tag that is not a plain v-version, or whose notes cannot be generated from the caller's cliff.toml | enforce | `reusable-release.yml` | - | - |
 | `quality-ratchet` | A lint, dead-code, duplicate-code or type finding that the committed baseline does not already hold; old findings never block | report | `reusable-quality-ratchet.yml` | - | `scripts/quality-ratchet.py` |
 
@@ -294,6 +295,16 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - Pre-commit: -
 - Script: -
 - Note: Weekly and on dispatch only, never per PR.
+
+### `artifact-cleanup`: Old Actions artifacts
+
+- Refuses: Nothing: it deletes every unexpired artifact except the newest of each kind (the name without a trailing -<number>), and fails only when a delete fails
+- Red case: none-yet
+- Mode: report
+- CI: `reusable-artifact-cleanup.yml`
+- Pre-commit: -
+- Script: `scripts/artifact-cleanup.py`
+- Note: Housekeeping rather than a PR gate; catalogued so every reusable maps to an entry. Private-repo artifacts count against the account's shared Actions and Packages storage for every hour they exist. Needs actions: write.
 
 ### `release-notes`: Release notes
 

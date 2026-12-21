@@ -1,0 +1,34 @@
+# Copy to <your-repo>/.github/workflows/artifact-cleanup.yml in any private repo that uploads
+# artifacts.
+#
+# Deletes old Actions artifacts, keeping the newest of each kind (the name without a trailing
+# "-<number>"), so a build uploaded on every push does not pile up against the account's
+# 500 MB Actions + Packages storage. Runs every 6 hours, on demand, and when this file changes on
+# the default branch, so adopting it cleans up at once.
+#
+# NOTE: this is a COPY, not a reference. Editing the template in gh-workflows does NOT
+# reach repos that already copied it.
+name: Artifact Cleanup
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/artifact-cleanup.yml"]
+
+permissions: {}
+
+concurrency:
+  group: artifact-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    permissions:
+      actions: write
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-artifact-cleanup.yml@main
+    with:
+      runs-on: ubuntu-latest   # or self-hosted
+      keep: 1

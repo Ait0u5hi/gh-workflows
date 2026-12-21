@@ -138,7 +138,7 @@ jobs:
         with:
           name: osv-scanner-sarif
           path: results.sarif
-          retention-days: 5
+          retention-days: 3
 
       - name: Upload to code scanning
         # Non-fatal: SARIF upload to the code-scanning dashboard requires GitHub
@@ -241,7 +241,7 @@ jobs:
         with:
           name: osv-scanner-sarif
           path: results.sarif
-          retention-days: 5
+          retention-days: 3
 
       - name: Upload to code scanning
         # Non-fatal for the same reason as in `scan` (no GitHub Advanced Security
