@@ -118,18 +118,23 @@ REPLACED_BY_PR_CHECKS = (".github/workflows/pr-format.yml", ".github/workflows/p
 
 
 def present(root: Path, name: str, others=()) -> Path | None:
-    """The copy GitHub shows, if it is a non-empty regular file in the repo and not a link, else None.
+    """A good copy under one of the file's names, or None. Good: a non-empty regular file in the repo, not a link.
 
-    GitHub reads .github/ first, then the root, then docs/, and shows the first copy present, so a good copy behind
-    an empty or linked one does not count."""
-    places = sorted((name, *others), key=lambda rel: not rel.startswith(".github/"))
-    for rel in places:
-        path = root / rel
-        if not (path.exists() or path.is_symlink()):
-            continue
-        good = (not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(root.resolve())
-                and path.stat().st_size > 0)
-        return path if good else None
+    Copies with the same file name are places, and GitHub shows the first one present (.github/, then the root,
+    then docs/), so a good copy behind an empty or linked one does not count. Different names (LICENSE.md, COPYING)
+    are alternatives: any one of them that is good counts."""
+    groups: dict[str, list[str]] = {}
+    for rel in (name, *others):
+        groups.setdefault(Path(rel).name.lower(), []).append(rel)
+    for places in groups.values():
+        for rel in sorted(places, key=lambda r: not r.startswith(".github/")):
+            path = root / rel
+            if not (path.exists() or path.is_symlink()):
+                continue
+            if (not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(root.resolve())
+                    and path.stat().st_size > 0):
+                return path
+            break  # the copy GitHub shows is not good; the places behind it do not count
     return None
 
 

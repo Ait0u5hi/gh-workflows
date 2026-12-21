@@ -131,7 +131,7 @@ class TestNotARegularFile(unittest.TestCase):
     def test_symlink_to_dev_null_fails(self):
         with Repo(**{"SECURITY.md": None}) as r:
             (r.dir / "SECURITY.md").symlink_to("/dev/null")
-            self.assertTrue(any("symlink" in f for f in r.check()))
+            self.assertTrue(any("is a link" in f for f in r.check()))
 
     def test_symlink_outside_the_repo_fails(self):
         outside = Path(tempfile.mkdtemp())
@@ -139,7 +139,7 @@ class TestNotARegularFile(unittest.TestCase):
             (outside / "LICENSE").write_text("MIT")
             with Repo(**{"LICENSE": None}) as r:
                 (r.dir / "LICENSE").symlink_to(outside / "LICENSE")
-                self.assertTrue(any("symlink" in f for f in r.check()))
+                self.assertTrue(any("is a link" in f for f in r.check()))
         finally:
             shutil.rmtree(outside, ignore_errors=True)
 
@@ -182,7 +182,7 @@ class TestPlaces(unittest.TestCase):
             (Path(out) / "SECURITY.md").write_text("Report privately")
             with Repo(**{"SECURITY.md": None, ".github/PULL_REQUEST_TEMPLATE.md": None}) as r:
                 (r.dir / ".github").symlink_to(out, target_is_directory=True)
-                self.assertTrue(any("SECURITY.md is a symlink" in f for f in r.check()))
+                self.assertTrue(any("SECURITY.md is a link, or behind a linked folder" in f for f in r.check()))
 
     def test_licence_and_pr_template_do_not_move(self):
         with Repo(**{"LICENSE": None, "docs/LICENSE": "MIT"}) as r:

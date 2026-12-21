@@ -13,8 +13,8 @@ characters because its terminator regex also matched an indented bolded bullet, 
 downstream scored a prefix while reporting green. A presence check that passes on a truncated read
 is worse than no check, so this one never partially reads a file.
 
-CONTRIBUTING, CODE_OF_CONDUCT and SECURITY count in any place GitHub reads them (the root, .github/ or
-docs/); the first place that holds one is the one checked. LICENSE and the pull request template do not move.
+CONTRIBUTING, CODE_OF_CONDUCT and SECURITY count in any place GitHub reads them (.github/, the root or
+docs/, in that order); the first place that holds one is the one GitHub shows, and the one checked. LICENSE and the pull request template do not move.
 
 Exit 0 = all required docs present. Exit 1 = something missing. Exit 2 = bad usage.
 """
@@ -70,7 +70,7 @@ def check(root: Path, skip: set[str], require_link: bool) -> list[str]:
         # folder (.github -> /elsewhere).
         target, inside = p.resolve(), p.resolve().is_relative_to(root.resolve())
         if (p.is_symlink() or (p.exists() and not inside)) and not (inside and target.is_file()):
-            failures.append(f"{name} is a symlink that does not resolve to a file in the repo")
+            failures.append(f"{name} is a link, or behind a linked folder, that does not resolve to a file in the repo")
             print(f"  BADLINK  {name}")
             continue
         if not p.exists():
