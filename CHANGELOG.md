@@ -7,6 +7,9 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Changed
+- `reusable-osv.yml`: a refused SARIF artifact upload (for example "Artifact storage
+  quota has been hit") no longer fails the scan; it warns. The job still fails when
+  the scanner wrote no report.
 - `reusable-osv.yml` and `reusable-python-ci.yml`: their artifacts (the SARIF file and
   coverage) are kept 3 days instead of 5. Nothing reads them after the run.
 - `reusable-osv.yml`: new `code-scanning` input, `auto` by default, skips the
