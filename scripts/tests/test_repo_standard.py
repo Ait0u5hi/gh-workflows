@@ -130,6 +130,16 @@ class RepoStandard(unittest.TestCase):
         code, out = self.check()
         self.assertEqual((code, out["missing_files"]), (0, []))
 
+    def test_the_copy_github_shows_is_the_one_checked(self):
+        self.started()
+        shown = self.root / ".github" / "SECURITY.md"
+        shown.write_text("", encoding="utf-8")  # a good root copy sits behind it
+        (self.root / "SECURITY.md").write_text("Report privately\n", encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), ["SECURITY.md"])
+        shown.write_text("Report privately\n", encoding="utf-8")
+        (self.root / "SECURITY.md").write_text("", encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), [])
+
     def test_a_placeholder_left_in_is_refused(self):
         self.started()
         path = self.root / "SECURITY.md"

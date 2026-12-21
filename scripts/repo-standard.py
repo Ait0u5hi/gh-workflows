@@ -118,13 +118,18 @@ REPLACED_BY_PR_CHECKS = (".github/workflows/pr-format.yml", ".github/workflows/p
 
 
 def present(root: Path, name: str, others=()) -> Path | None:
-    """The first place the file is, as a non-empty regular file that is not a link, or None."""
-    for rel in (name, *others):
+    """The copy GitHub shows, if it is a non-empty regular file in the repo and not a link, else None.
+
+    GitHub reads .github/ first, then the root, then docs/, and shows the first copy present, so a good copy behind
+    an empty or linked one does not count."""
+    places = sorted((name, *others), key=lambda rel: not rel.startswith(".github/"))
+    for rel in places:
         path = root / rel
-        if path.is_symlink() or not path.is_file():
+        if not (path.exists() or path.is_symlink()):
             continue
-        if path.stat().st_size > 0:
-            return path
+        good = (not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(root.resolve())
+                and path.stat().st_size > 0)
+        return path if good else None
     return None
 
 
