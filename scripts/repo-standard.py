@@ -118,13 +118,23 @@ REPLACED_BY_PR_CHECKS = (".github/workflows/pr-format.yml", ".github/workflows/p
 
 
 def present(root: Path, name: str, others=()) -> Path | None:
-    """The first place the file is, as a non-empty regular file that is not a link, or None."""
+    """A good copy under one of the file's names, or None. Good: a non-empty regular file in the repo, not a link.
+
+    Copies with the same file name are places, and GitHub shows the first one present (.github/, then the root,
+    then docs/), so a good copy behind an empty or linked one does not count. Different names (LICENSE.md, COPYING)
+    are alternatives: any one of them that is good counts."""
+    groups: dict[str, list[str]] = {}
     for rel in (name, *others):
-        path = root / rel
-        if path.is_symlink() or not path.is_file():
-            continue
-        if path.stat().st_size > 0:
-            return path
+        groups.setdefault(Path(rel).name.lower(), []).append(rel)
+    for places in groups.values():
+        for rel in sorted(places, key=lambda r: not r.startswith(".github/")):
+            path = root / rel
+            if not (path.exists() or path.is_symlink()):
+                continue
+            if (not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(root.resolve())
+                    and path.stat().st_size > 0):
+                return path
+            break  # the copy GitHub shows is not good; the places behind it do not count
     return None
 
 

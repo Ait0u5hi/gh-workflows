@@ -130,6 +130,45 @@ class RepoStandard(unittest.TestCase):
         code, out = self.check()
         self.assertEqual((code, out["missing_files"]), (0, []))
 
+    def test_the_copy_github_shows_is_the_one_checked(self):
+        self.started()
+        shown = self.root / ".github" / "SECURITY.md"
+        shown.write_text("", encoding="utf-8")  # a good root copy sits behind it
+        (self.root / "SECURITY.md").write_text("Report privately\n", encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), ["SECURITY.md"])
+        shown.write_text("Report privately\n", encoding="utf-8")
+        (self.root / "SECURITY.md").write_text("", encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), [])
+
+    def test_another_licence_name_counts_beside_a_bad_licence(self):
+        self.started()
+        lic = self.root / "LICENSE"
+        (self.root / "LICENSE.md").write_bytes(lic.read_bytes())
+        lic.write_text("", encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), [])
+        lic.unlink()
+        lic.symlink_to("LICENSE.md")
+        self.assertEqual(self.gap_names(self.check()[1]), [])
+
+    def test_a_file_through_a_folder_linked_outside_the_repo_does_not_count(self):
+        self.started()
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "SECURITY.md").write_text("Report privately\n", encoding="utf-8")
+        for rel in ("SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"):
+            (self.root / rel).unlink(missing_ok=True)
+        shutil.rmtree(self.root / "docs", ignore_errors=True)
+        (self.root / "docs").symlink_to(outside, target_is_directory=True)
+        self.assertEqual(self.gap_names(self.check()[1]), ["SECURITY.md"])
+
+    def test_pr_template_names_differ_only_in_case_and_share_a_place(self):
+        self.started()
+        good = self.root / ".github" / "PULL_REQUEST_TEMPLATE.md"
+        (self.root / "PULL_REQUEST_TEMPLATE.md").write_bytes(good.read_bytes())
+        good.unlink()
+        (self.root / ".github" / "pull_request_template.md").write_text("", encoding="utf-8")
+        self.assertEqual(self.gap_names(self.check()[1]), [".github/PULL_REQUEST_TEMPLATE.md"])
+
     def test_a_placeholder_left_in_is_refused(self):
         self.started()
         path = self.root / "SECURITY.md"
