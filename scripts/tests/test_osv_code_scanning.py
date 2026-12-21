@@ -61,5 +61,30 @@ class OsvCodeScanning(unittest.TestCase):
             self.assertEqual(s["if"], "${{ !cancelled() }}")
 
 
+class OsvArtifactQuota(unittest.TestCase):
+    """A refused SARIF artifact upload (storage quota hit) must not fail the scan.
+
+    Why: on 2026-12-21 a private repo's scan went red with "Artifact storage quota has
+    been hit" while the scanner itself had run fine. Only a missing report fails the job.
+    """
+
+    def steps(self, name):
+        return [s for j in load()["jobs"].values() for s in j["steps"] if s.get("name") == name]
+
+    def test_upload_is_non_fatal_in_both_jobs(self):
+        ups = self.steps("Upload SARIF artifact")
+        self.assertEqual(len(ups), 2)
+        for s in ups:
+            self.assertIs(s.get("continue-on-error"), True)
+
+    def test_job_fails_only_when_the_report_is_missing(self):
+        fails = self.steps("Fail if the scanner wrote no report")
+        self.assertEqual(len(fails), 2)
+        for s in fails:
+            self.assertIn("[ ! -s results.sarif ]", s["run"])
+            self.assertIn("exit 1", s["run"])
+        self.assertEqual(self.steps("Fail if artifact upload failed"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -134,6 +134,9 @@ jobs:
       - name: Upload SARIF artifact
         id: upload_artifact
         if: ${{ !cancelled() }}
+        # A refused upload (e.g. "Artifact storage quota has been hit") must not fail the scan:
+        # the step below fails the job only when the scanner wrote no report.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: osv-scanner-sarif
@@ -168,11 +171,14 @@ jobs:
           echo "OSV-Scanner results (Security tab):"
           echo "${SERVER_URL}/${REPOSITORY}/security/code-scanning?query=is%3Aopen+branch%3A${REF_NAME}+tool%3Aosv-scanner"
 
-      - name: Fail if artifact upload failed
+      - name: Fail if the scanner wrote no report
         if: ${{ always() && steps.upload_artifact.outcome == 'failure' }}
         run: |
-          echo "::error::SARIF upload failed — most likely a scanner error earlier in the job."
-          exit 1
+          if [ ! -s results.sarif ]; then
+            echo "::error::No SARIF report: the scanner failed earlier in the job."
+            exit 1
+          fi
+          echo "::warning::SARIF artifact upload refused (often the storage quota); the scan result stands."
 
   scan-local:
     name: Scan dependencies
@@ -237,6 +243,9 @@ jobs:
       - name: Upload SARIF artifact
         id: upload_artifact
         if: ${{ !cancelled() }}
+        # A refused upload (e.g. "Artifact storage quota has been hit") must not fail the scan:
+        # the step below fails the job only when the scanner wrote no report.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: osv-scanner-sarif
@@ -255,8 +264,11 @@ jobs:
         with:
           sarif_file: results.sarif
 
-      - name: Fail if artifact upload failed
+      - name: Fail if the scanner wrote no report
         if: ${{ always() && steps.upload_artifact.outcome == 'failure' }}
         run: |
-          echo "::error::SARIF upload failed — most likely a scanner error earlier in the job."
-          exit 1
+          if [ ! -s results.sarif ]; then
+            echo "::error::No SARIF report: the scanner failed earlier in the job."
+            exit 1
+          fi
+          echo "::warning::SARIF artifact upload refused (often the storage quota); the scan result stands."
