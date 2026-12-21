@@ -1,0 +1,15 @@
+# systemd user unit: one ephemeral runner loop per repository.
+#   ~/.config/ci-runner/<instance>.env holds REPO=OWNER/NAME (and any CI_RUNNER_* overrides)
+#   systemctl --user enable --now ci-runner@<instance>
+[Unit]
+Description=Ephemeral GitHub Actions runner for %i
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/ci-runner/%i.env
+ExecStart=%h/.local/share/ci-runner/ci-runner.sh ${REPO}
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target
