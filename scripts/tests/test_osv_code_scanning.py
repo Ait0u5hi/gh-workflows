@@ -61,10 +61,6 @@ class OsvCodeScanning(unittest.TestCase):
             self.assertEqual(s["if"], "${{ !cancelled() }}")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OsvArtifactQuota(unittest.TestCase):
     """A refused SARIF artifact upload (storage quota hit) must not fail the scan.
 
@@ -88,3 +84,7 @@ class OsvArtifactQuota(unittest.TestCase):
             self.assertIn("[ ! -s results.sarif ]", s["run"])
             self.assertIn("exit 1", s["run"])
         self.assertEqual(self.steps("Fail if artifact upload failed"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
