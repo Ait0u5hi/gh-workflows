@@ -104,7 +104,11 @@ x86_64 binaries (lychee, git-cliff) need an x86 host; runners register per-repo
 on a personal account; registration needs repo admin; never attach a
 self-hosted runner to a public repo, and only use **ephemeral** runners for
 anything that runs PR code — a persistent runner lets one PR leave a planted
-`gitleaks` or `~/.gitconfig` behind for the next job. Self-hosted runners
+`gitleaks` or `~/.gitconfig` behind for the next job. A private repo that
+**agents push branches to** gets only the ephemeral container runner in
+[`runners/ephemeral/`](runners/ephemeral/README.md) (one job per throwaway
+container, no host mounts or credentials, no LAN), never a persistent one:
+the branch is agent-written code, and it can change the workflow files too. Self-hosted runners
 must be **v2.336.0 or newer** (the reusables use the `$/` self-repository
 syntax). The reusables that run PR code refuse a fork's PR on a self-hosted
 runner unless you set `allow-untrusted-prs-on-self-hosted: true` (python-ci,
