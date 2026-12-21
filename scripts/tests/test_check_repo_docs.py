@@ -150,7 +150,7 @@ class TestNotARegularFile(unittest.TestCase):
 
 
 class TestPlaces(unittest.TestCase):
-    """GitHub reads CONTRIBUTING, CODE_OF_CONDUCT and SECURITY from the root, .github/ or docs/."""
+    """GitHub reads CONTRIBUTING, CODE_OF_CONDUCT and SECURITY from .github/, the root or docs/, in that order."""
 
     def test_docs_in_dot_github_pass(self):
         moved = {n: None for n in ("CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md")}
@@ -164,9 +164,25 @@ class TestPlaces(unittest.TestCase):
             self.assertEqual(len(r.check()), 1)
             self.assertIn("does not link", r.check()[0])
 
-    def test_the_first_place_counts_even_when_it_is_empty(self):
-        with Repo(**{"SECURITY.md": "", ".github/SECURITY.md": "Report privately"}) as r:
+    def test_dot_github_counts_first_even_when_it_is_empty(self):
+        with Repo(**{".github/SECURITY.md": ""}) as r:  # the root copy is good, but GitHub shows this one
             self.assertEqual(r.check(), ["SECURITY.md exists but is empty"])
+
+    def test_an_empty_root_copy_under_a_good_dot_github_one_passes(self):
+        with Repo(**{"SECURITY.md": "", ".github/SECURITY.md": "Report privately"}) as r:
+            self.assertEqual(r.check(), [])
+
+    def test_the_link_is_read_from_the_copy_github_shows(self):
+        with Repo(**{".github/CONTRIBUTING.md": "no link here"}) as r:  # the root copy has the link
+            self.assertEqual(len(r.check()), 1)
+            self.assertIn("does not link", r.check()[0])
+
+    def test_a_linked_dot_github_folder_outside_the_repo_fails(self):
+        with tempfile.TemporaryDirectory() as out:
+            (Path(out) / "SECURITY.md").write_text("Report privately")
+            with Repo(**{"SECURITY.md": None, ".github/PULL_REQUEST_TEMPLATE.md": None}) as r:
+                (r.dir / ".github").symlink_to(out, target_is_directory=True)
+                self.assertTrue(any("SECURITY.md is a symlink" in f for f in r.check()))
 
     def test_licence_and_pr_template_do_not_move(self):
         with Repo(**{"LICENSE": None, "docs/LICENSE": "MIT"}) as r:

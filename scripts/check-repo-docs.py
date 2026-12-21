@@ -36,8 +36,9 @@ REQUIRED = {
     ".github/PULL_REQUEST_TEMPLATE.md": "the PR checklist contributors are held to",
 }
 
-# GitHub reads these files from the repository root, .github/ or docs/; the first one present counts.
-PLACES = ("", ".github/", "docs/")
+# GitHub reads these files from .github/, then the repository root, then docs/, and shows the first one
+# present (docs.github.com, "Creating a default community health file"). Check the copy GitHub shows.
+PLACES = (".github/", "", "docs/")
 MOVABLE = {"CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md"}
 
 
@@ -64,14 +65,14 @@ def check(root: Path, skip: set[str], require_link: bool) -> list[str]:
             print(f"  skip     {name} (waived)")
             continue
         p = root / where(root, name)
-        if p.is_symlink():
-            # A symlink to another doc in the repo is fine (LICENSE -> LICENSE.md);
-            # one to /dev/null or outside the checkout is not a doc at all.
-            target = p.resolve()
-            if not (target.is_relative_to(root.resolve()) and target.is_file()):
-                failures.append(f"{name} is a symlink that does not resolve to a file in the repo")
-                print(f"  BADLINK  {name}")
-                continue
+        # A symlink to another doc in the repo is fine (LICENSE -> LICENSE.md); one to /dev/null or
+        # outside the checkout is not a doc at all, and neither is a file reached through a linked
+        # folder (.github -> /elsewhere).
+        target, inside = p.resolve(), p.resolve().is_relative_to(root.resolve())
+        if (p.is_symlink() or (p.exists() and not inside)) and not (inside and target.is_file()):
+            failures.append(f"{name} is a symlink that does not resolve to a file in the repo")
+            print(f"  BADLINK  {name}")
+            continue
         if not p.exists():
             failures.append(f"{name} is missing - {why}")
             print(f"  MISSING  {name}")
