@@ -68,6 +68,8 @@ class ActionlintIgnoresStayNarrow(unittest.TestCase):
             ['property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
         ".github/workflows/reusable-doc-commands.yml":
             ['property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
+        ".github/workflows/reusable-artifact-cleanup.yml":
+            ['property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
         ".github/workflows/reusable-quality-ratchet.yml":
             ['property "workflow_(repository|sha)" is not defined in object type \\{check_run_id'],
         ".github/workflows/reusable-pr-checks.yml":
