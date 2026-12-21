@@ -13,6 +13,9 @@ characters because its terminator regex also matched an indented bolded bullet, 
 downstream scored a prefix while reporting green. A presence check that passes on a truncated read
 is worse than no check, so this one never partially reads a file.
 
+CONTRIBUTING, CODE_OF_CONDUCT and SECURITY count in any place GitHub reads them (the root, .github/ or
+docs/); the first place that holds one is the one checked. LICENSE and the pull request template do not move.
+
 Exit 0 = all required docs present. Exit 1 = something missing. Exit 2 = bad usage.
 """
 
@@ -33,6 +36,21 @@ REQUIRED = {
     ".github/PULL_REQUEST_TEMPLATE.md": "the PR checklist contributors are held to",
 }
 
+# GitHub reads these files from the repository root, .github/ or docs/; the first one present counts.
+PLACES = ("", ".github/", "docs/")
+MOVABLE = {"CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md"}
+
+
+def where(root: Path, name: str) -> str:
+    """The path of the first place the file is (or a link is), else the name itself."""
+    if name not in MOVABLE:
+        return name
+    for place in PLACES:
+        if (root / (place + name)).exists() or (root / (place + name)).is_symlink():
+            return place + name
+    return name
+
+
 ADVISORY = {
     ".github/ISSUE_TEMPLATE": "issue templates make reports actionable",
 }
@@ -45,7 +63,7 @@ def check(root: Path, skip: set[str], require_link: bool) -> list[str]:
         if name in skip:
             print(f"  skip     {name} (waived)")
             continue
-        p = root / name
+        p = root / where(root, name)
         if p.is_symlink():
             # A symlink to another doc in the repo is fine (LICENSE -> LICENSE.md);
             # one to /dev/null or outside the checkout is not a doc at all.
@@ -68,11 +86,11 @@ def check(root: Path, skip: set[str], require_link: bool) -> list[str]:
             failures.append(f"{name} exists but is empty")
             print(f"  EMPTY    {name}")
             continue
-        print(f"  ok       {name}")
+        print(f"  ok       {p.relative_to(root).as_posix()}")
 
     # The one content assertion, and it is decidable: does CONTRIBUTING point at the standard?
     # Without this a repo can satisfy the gate with an empty-ish stub and drift silently.
-    contributing = root / "CONTRIBUTING.md"
+    contributing = root / where(root, "CONTRIBUTING.md")
     if require_link and "CONTRIBUTING.md" not in skip and contributing.is_file():
         text = contributing.read_text(encoding="utf-8", errors="replace")  # whole file, never partial
         if STANDARD_URL not in text:
@@ -80,7 +98,7 @@ def check(root: Path, skip: set[str], require_link: bool) -> list[str]:
                 "CONTRIBUTING.md does not link the shared standard "
                 f"(expected a URL containing '{STANDARD_URL}')"
             )
-            print("  NO LINK  CONTRIBUTING.md -> CONTRIBUTION-STANDARD.md")
+            print(f"  NO LINK  {contributing.relative_to(root).as_posix()} -> CONTRIBUTION-STANDARD.md")
         else:
             print("  ok       CONTRIBUTING.md links the shared standard")
 

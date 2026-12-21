@@ -149,5 +149,29 @@ class TestNotARegularFile(unittest.TestCase):
             self.assertEqual(r.check(), [])
 
 
+class TestPlaces(unittest.TestCase):
+    """GitHub reads CONTRIBUTING, CODE_OF_CONDUCT and SECURITY from the root, .github/ or docs/."""
+
+    def test_docs_in_dot_github_pass(self):
+        moved = {n: None for n in ("CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md")}
+        moved.update({".github/CONTRIBUTING.md": GOOD_LINK, ".github/CODE_OF_CONDUCT.md": "Covenant",
+                      "docs/SECURITY.md": "Report privately"})
+        with Repo(**moved) as r:
+            self.assertEqual(r.check(), [])
+
+    def test_the_link_is_read_from_the_moved_contributing(self):
+        with Repo(**{"CONTRIBUTING.md": None, ".github/CONTRIBUTING.md": "no link here"}) as r:
+            self.assertEqual(len(r.check()), 1)
+            self.assertIn("does not link", r.check()[0])
+
+    def test_the_first_place_counts_even_when_it_is_empty(self):
+        with Repo(**{"SECURITY.md": "", ".github/SECURITY.md": "Report privately"}) as r:
+            self.assertEqual(r.check(), ["SECURITY.md exists but is empty"])
+
+    def test_licence_and_pr_template_do_not_move(self):
+        with Repo(**{"LICENSE": None, "docs/LICENSE": "MIT"}) as r:
+            self.assertEqual(r.check(), ["LICENSE is missing - what others may legally do with this code"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
