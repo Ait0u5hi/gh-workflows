@@ -9,6 +9,27 @@ PR, a Conventional-Commit title, and evidence a reviewer can re-run in one line.
 
 ---
 
+## Starting a new repository
+
+A new repository starts from the standard, before its first commit of code. From a clone of this
+library:
+
+```bash
+python3 scripts/repo-standard.py init path/to/new-repo     # copies what is missing, never overwrites
+python3 scripts/repo-standard.py check path/to/new-repo    # must pass before the first push
+```
+
+`init` adds CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CODEOWNERS, the pull request and issue templates,
+Dependabot, the zizmor config, a contributor mapping for a noreply commit email, and the caller workflows (PR checks, public scan, dependency review, CodeQL, and OSV
+and the quality ratchet for Python). It copies them from this library's `origin/main` and pins each reusable to
+that commit. It never overwrites a file, in any place GitHub reads it. Then it lists what is left by hand:
+placeholders, a licence, the `PRIVATE_NAMES` and `PR_FORBIDDEN_WORDS` repository secrets, the ratchet baseline,
+and any `pr-format.yml` or `pr-governance.yml` that `pr-checks.yml` replaces. `check` refuses the repo until the
+files are there and the required checks run on pull requests in a mode that can fail them. Run `check` on an
+existing repo to find what it lacks. Copying another repo's setup is not a substitute: it carries that repo's gaps
+with it. The defaults (the CODEOWNERS entry, the conduct contact) are this library's maintainer's; pass `--contact`
+and edit CODEOWNERS for a repo someone else maintains.
+
 ## 1. Contribution priorities
 
 Roughly the order things get attention:
