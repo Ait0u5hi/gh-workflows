@@ -3,7 +3,7 @@
 import importlib.util
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -55,6 +55,17 @@ class Plan(unittest.TestCase):
         self.assertEqual([a["id"] for a in ac.plan(arts, keep=1)], [7])
 
 
+class GracePeriod(unittest.TestCase):
+    NOW = ac.datetime(2026, 12, 10, 1, 0, tzinfo=ac.timezone.utc)
+
+    def test_young_artifact_past_keep_is_spared(self):
+        arts = [art(1, "b-1", 10), art(2, "b-2", 10)]  # both 60 min old at NOW
+        arts[1]["created_at"] = "2026-12-10T00:30:00Z"
+        arts[0]["created_at"] = "2026-12-10T00:45:00Z"  # newest, kept
+        self.assertEqual(ac.plan(arts, keep=1, min_age_minutes=60, now=self.NOW), [])
+        self.assertEqual([a["id"] for a in ac.plan(arts, keep=1, min_age_minutes=10, now=self.NOW)], [2])
+
+
 class Main(unittest.TestCase):
     ENV = {"GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "t", "GITHUB_API_URL": "https://api.example"}
 
@@ -89,6 +100,17 @@ class Main(unittest.TestCase):
     def test_negative_keep_is_usage_error(self):
         with mock.patch.dict("os.environ", self.ENV, clear=True):
             self.assertEqual(ac.main(["--keep", "-1"]), 2)
+
+    def test_timeout_on_delete_is_reported_not_raised(self):
+        def fake(method, url, token):
+            if method == "DELETE":
+                raise TimeoutError("timed out")
+            return 200, {"artifacts": [art(1, "b-1", 1), art(2, "b-2", 2)]}
+
+        with mock.patch.dict("os.environ", self.ENV, clear=True), \
+                mock.patch.object(ac, "_request", side_effect=fake), redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()):
+            self.assertEqual(ac.main([]), 1)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,10 @@ on:
         description: Newest artifacts to keep per kind (0 deletes every unexpired artifact).
         type: number
         default: 1
+      min-age-minutes:
+        description: Never delete an artifact younger than this, so a run in progress keeps its own.
+        type: number
+        default: 60
       dry-run:
         description: List what would be deleted and delete nothing.
         type: boolean
@@ -52,10 +56,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           KEEP: ${{ inputs.keep }}
+          MIN_AGE: ${{ inputs.min-age-minutes }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           set -euo pipefail
-          args=(--keep "$KEEP")
+          args=(--keep "$KEEP" --min-age-minutes "$MIN_AGE")
           if [ "$DRY_RUN" = "true" ]; then
             args+=(--dry-run)
           fi

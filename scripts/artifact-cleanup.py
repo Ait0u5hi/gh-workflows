@@ -9,7 +9,8 @@ build on every push piles up copies that nobody downloads: one repo here held 35
 An artifact's "kind" is its name with a trailing "-<number>" removed, so `build-ci-229` and
 `build-ci-230` are one kind (`build-ci`) and `osv-scanner-sarif` is its own. The newest `--keep`
 artifacts of each kind stay; every other unexpired artifact is deleted. Expired artifacts are
-already gone from storage and are skipped.
+already gone from storage and are skipped, and nothing younger than
+`--min-age-minutes` (default 60) is deleted, so a run still in progress keeps its own artifacts.
 
 Reads GITHUB_REPOSITORY, GITHUB_API_URL and GH_TOKEN (needs `actions: write`).
 Exit 0 = done (or nothing to do). Exit 1 = a delete or list call failed. Exit 2 = bad usage.
@@ -23,6 +24,7 @@ import os
 import re
 import sys
 import urllib.error
+from datetime import datetime, timedelta, timezone
 import urllib.request
 from collections import defaultdict
 
@@ -37,8 +39,14 @@ def kind_of(name: str) -> str:
     return stripped or name
 
 
-def plan(artifacts: list[dict], keep: int) -> list[dict]:
-    """The artifacts to delete: all unexpired ones past the newest `keep` of their kind."""
+def plan(artifacts: list[dict], keep: int, min_age_minutes: int = 0,
+         now: datetime | None = None) -> list[dict]:
+    """The artifacts to delete: unexpired ones past the newest `keep` of their kind.
+
+    An artifact younger than `min_age_minutes` is never deleted: a run still in progress may
+    not have downloaded its own artifact yet.
+    """
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(minutes=min_age_minutes)
     groups: dict[str, list[dict]] = defaultdict(list)
     for art in artifacts:
         if not art.get("expired"):
@@ -47,8 +55,12 @@ def plan(artifacts: list[dict], keep: int) -> list[dict]:
     for arts in groups.values():
         # created_at is ISO 8601 UTC, so text order is time order; id breaks ties.
         arts.sort(key=lambda a: (a["created_at"], a["id"]), reverse=True)
-        doomed.extend(arts[keep:])
+        doomed.extend(a for a in arts[keep:] if _created(a) <= cutoff)
     return doomed
+
+
+def _created(art: dict) -> datetime:
+    return datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))
 
 
 def _request(method: str, url: str, token: str) -> tuple[int, dict]:
@@ -76,10 +88,12 @@ def list_artifacts(api: str, repo: str, token: str) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--keep", type=int, default=1, help="newest artifacts to keep per kind (default 1)")
+    ap.add_argument("--min-age-minutes", type=int, default=60,
+                    help="never delete an artifact younger than this (default 60)")
     ap.add_argument("--dry-run", action="store_true", help="list what would go, delete nothing")
     args = ap.parse_args(argv)
-    if args.keep < 0:
-        print("--keep must be 0 or more", file=sys.stderr)
+    if args.keep < 0 or args.min_age_minutes < 0:
+        print("--keep and --min-age-minutes must be 0 or more", file=sys.stderr)
         return 2
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     token = os.environ.get("GH_TOKEN", "")
@@ -90,10 +104,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         artifacts = list_artifacts(api, repo, token)
-    except urllib.error.URLError as exc:
+    except (OSError, ValueError) as exc:  # URLError, timeouts, bad JSON
         print(f"listing artifacts failed: {exc}", file=sys.stderr)
         return 1
-    doomed = plan(artifacts, args.keep)
+    doomed = plan(artifacts, args.keep, args.min_age_minutes)
     live = sum(a["size_in_bytes"] for a in artifacts if not a.get("expired"))
     freed = sum(a["size_in_bytes"] for a in doomed)
     verb = "would delete" if args.dry_run else "deleting"
@@ -111,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             print(f"    delete failed: HTTP {exc.code}", file=sys.stderr)
             failed += 1
-        except urllib.error.URLError as exc:
+        except (OSError, ValueError) as exc:  # URLError, timeouts
             print(f"    delete failed: {exc}", file=sys.stderr)
             failed += 1
     return 1 if failed else 0
