@@ -58,9 +58,16 @@ jobs:
           # Only pull requests whose base is this repository: a fork sharing a branch name can list others.
           numbers=$(printf '%s' "$PRS" | jq -r --argjson id "$REPO_ID" '.[]? | select(.base.repo.id == $id) | .number')
           if [ -z "$numbers" ] && [ "$EVENT" = pull_request ]; then
-            # A pull request from a fork has no pull_requests entry here: look it up by its head commit.
-            numbers=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" \
-              --jq ".[] | select(.base.repo.id == $REPO_ID) | .number" || true)
+            # A pull request from a fork has no pull_requests entry here: find it by its head commit.
+            # Search, not commits/{sha}/pulls, which lists no fork pull requests; the index can lag.
+            if [[ $HEAD_SHA =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+              for _ in 1 2 3; do
+                numbers=$(gh pr list --repo "$REPO" --state open --search "$HEAD_SHA" --json number,headRefOid \
+                  --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" || true)
+                [ -n "$numbers" ] && break
+                sleep 10
+              done
+            fi
           fi
           if [ -n "$numbers" ]; then
             for n in $numbers; do
