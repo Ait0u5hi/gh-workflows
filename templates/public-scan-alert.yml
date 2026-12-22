@@ -20,4 +20,4 @@ jobs:
     permissions:
       issues: write
       pull-requests: write
-    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-public-scan-alert.yml@main  # switch to @v2 once the v2 tag includes this file
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-public-scan-alert.yml@main  # @v2 once v2 includes this file
