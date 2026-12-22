@@ -450,6 +450,39 @@ class WhatIsChecked(Case):
         self.passes("good")
 
 
+class TextAboutToBePosted(Case):
+    def text(self, repo, *texts, cwd=None):
+        installed = next(self.dest.glob("versions/*/push-check.py"))
+        r = subprocess.run([sys.executable, str(installed), "text", "--repo", repo], cwd=cwd or self.tmp,
+                           env=self.env, input=json.dumps([{"where": w, "text": t} for w, t in texts]),
+                           capture_output=True, encoding="utf-8", timeout=120)
+        self.assertNotIn(NAME, r.stderr.lower())
+        self.assertNotIn(KEY, r.stderr)
+        return r
+
+    def test_a_private_name_a_phrase_and_a_secret_in_a_public_repository(self):
+        r = self.text("o/public", ("the body", f"Closes o/{NAME.upper()}#27\nfine"), ("the title", f"for {OWNER}"),
+                      ("a comment", f"key {KEY}"))
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("the body, line 1: [name]", r.stderr)
+        self.assertIn("the title, line 1:", r.stderr)
+        self.assertIn("a comment:1: [secret]", r.stderr)
+
+    def test_clean_text_passes_and_a_private_repository_is_not_checked(self):
+        self.assertEqual(self.text("o/public", ("the body", "All good.")).returncode, 0)
+        self.assertEqual(self.text("o/private", ("the body", f"Closes o/{NAME}#27")).returncode, 0)
+
+    def test_bound_and_unknown_repositories_are_checked(self):
+        for repo in ("o/bound", "o/nobody-knows"):
+            self.assertEqual(self.text(repo, ("the body", f"see {NAME}")).returncode, 1, repo)
+
+    def test_bad_input_is_not_a_pass(self):
+        installed = next(self.dest.glob("versions/*/push-check.py"))
+        r = subprocess.run([sys.executable, str(installed), "text", "--repo", "o/public"], cwd=self.tmp, env=self.env,
+                           input="not json", capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 2, r.stderr)
+
+
 class PullRequestsOnly(Case):
     LIST = """projects:
 - slug: a            # a comment, as in a real list

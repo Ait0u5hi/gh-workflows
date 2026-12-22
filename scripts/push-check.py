@@ -17,6 +17,12 @@ of git hooks (`git config --global core.hooksPath`).
       turn it off; the folder stays.
   push-check.py hook REMOTE URL
       what git runs before a push, with the pushed refs on standard input.
+  push-check.py text --repo OWNER/NAME
+      check text that is about to be posted to a repository rather than pushed: a pull request's or issue's title,
+      body or comment, release notes. Standard input is JSON, a list of {"where": ..., "text": ...}. For a public,
+      public-bound or unknown target, every text rule of a push applies, with the private names and gitleaks;
+      exit 1 lists what was found (names not shown), 2 when the check could not run, 0 otherwise. A push check
+      never sees such text, and public-scan only reads a pull request's title and body once they are public.
   push-check.py ci [--strict] [--gitleaks FILE]
       what actions/public-scan runs on GitHub, for pushes that no hook saw: the same checks over the commits of
       the pull request or push in GITHUB_EVENT_PATH (any other event: the whole history), the branch name and
@@ -294,17 +300,18 @@ def secret_problems(program, cpt, texts, revs):
         planted = put("planted", PLANTED + "\n")
         for where, text in texts:
             versions.append((where, put("message", text), []))
-        with cpt.Objects(".") as objects:
-            def put_blob(path, blob):
-                return put(path, cpt.decode(objects.read(blob)) or "", (path, blob))
+        if revs:  # without commits (text about to be posted) no repository is needed here
+            with cpt.Objects(".") as objects:
+                def put_blob(path, blob):
+                    return put(path, cpt.decode(objects.read(blob)) or "", (path, blob))
 
-            for sha, parents in cpt.commits(".", *revs) if revs else ():
-                versions.append((f"commit {sha[:12]} message", put("message", cpt.message(objects, sha)), []))
-                for rel, olds, mode, blob in cpt.own_changes(".", sha, parents):
-                    if mode != cpt.GITLINK:
-                        where = "(a file path that is not shown)" if cpt.names_in(rel) else cpt.printable(rel)
-                        versions.append((f"commit {sha[:12]} {where}", put_blob(rel, blob),
-                                         [put_blob(old, b) for old, m, b in olds if m != cpt.GITLINK]))
+                for sha, parents in cpt.commits(".", *revs):
+                    versions.append((f"commit {sha[:12]} message", put("message", cpt.message(objects, sha)), []))
+                    for rel, olds, mode, blob in cpt.own_changes(".", sha, parents):
+                        if mode != cpt.GITLINK:
+                            where = "(a file path that is not shown)" if cpt.names_in(rel) else cpt.printable(rel)
+                            versions.append((f"commit {sha[:12]} {where}", put_blob(rel, blob),
+                                             [put_blob(old, b) for old, m, b in olds if m != cpt.GITLINK]))
         found = run_gitleaks(program, folder, Path(tmp) / "report.json")
     if not found[planted]:
         raise Refuse("gitleaks did not find the example planted for it")
@@ -537,6 +544,48 @@ def cmd_ci(a):
     return 1 if failed else 0
 
 
+# --- text about to be posted -------------------------------------------------------------------------------
+
+def cmd_text(a):
+    state, target = target_state(f"https://github.com/{a.repo}.git")
+    if state in ("local", "private"):
+        return 0
+    try:
+        texts = json.loads(sys.stdin.read() or "[]")
+        if not isinstance(texts, list) or not all(isinstance(x, dict) and isinstance(x.get("text"), str)
+                                                  for x in texts):
+            raise Refuse("standard input is not a list of {\"where\", \"text\"}")
+        root = HERE.parent.parent if (HERE.parent.parent / "config.json").is_file() else default_dest()
+        cfg, cpt = config(root), load_public_text()
+        if cfg["names"] != "none":
+            names = Path(cfg["names"])
+            if not names.is_file():
+                raise Refuse("the private-name list is missing")
+            os.environ["PRIVATE_NAMES"] = names.read_text(encoding="utf-8-sig")
+            if not os.environ["PRIVATE_NAMES"].strip():
+                raise Refuse("the private-name list is empty")
+            cpt.load_names(".")
+            del os.environ["PRIVATE_NAMES"]
+        pairs = [(str(x.get("where") or "the text"), x["text"]) for x in texts]
+        problems = []
+        for where, text in pairs:
+            problems += cpt.text_findings(text, lambda n, where=where: f"{where}, line {n}", code_aware=False)
+        if pairs:
+            problems += secret_problems(gitleaks_path(root), cpt, pairs, None)
+    except Exception as e:  # whatever went wrong, the text was not checked
+        print(printable(None, f"push-check: the text could not be checked: {reason(e)}"), file=sys.stderr)
+        return 2
+    if not problems:
+        return 0
+    why = {"public": "the repository is public", "bound": f"the repository is marked {TOPIC}",
+           "unknown": "GitHub did not say whether the repository is private, so it is treated as public"}[state]
+    print(f"push-check: this text would be public ({why}):", file=sys.stderr)
+    for p in problems:
+        for line in p.splitlines():
+            print(printable(cpt, f"  {line}"), file=sys.stderr)
+    return 1
+
+
 # --- install, status, uninstall -----------------------------------------------------------------------------
 
 def default_dest():
@@ -720,6 +769,9 @@ def main(argv=None):
     p.add_argument("remote")
     p.add_argument("url")
     p.set_defaults(fn=cmd_hook)
+    p = sub.add_parser("text", help="check text about to be posted (JSON on standard input)")
+    p.add_argument("--repo", required=True, metavar="OWNER/NAME")
+    p.set_defaults(fn=cmd_text)
     p = sub.add_parser("ci", help="run by a workflow on GitHub")
     p.add_argument("--strict", action="store_true", help="every finding fails the run")
     p.add_argument("--gitleaks", metavar="FILE", help="use this program, do not download the pinned one")
