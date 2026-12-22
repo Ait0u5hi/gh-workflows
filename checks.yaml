@@ -164,6 +164,7 @@ checks:
     entry_points:
       ci:
         - .github/workflows/reusable-public-scan.yml
+        - .github/workflows/reusable-public-scan-alert.yml
         - actions/public-scan
       pre_commit_id: null
       script: scripts/push-check.py
@@ -171,7 +172,8 @@ checks:
       The names come from a repository secret; a run without it fails, except for a
       pull request from a fork. The other rules of `public-text` are printed and fail
       the run only with `strict: true`. The same script, installed on a machine, checks
-      a push before it leaves (README, Push check).
+      a push before it leaves (README, Push check). reusable-public-scan-alert.yml
+      comments on the pull request, or on one kept issue, when a scan fails.
 
   - id: auto-merge
     title: Merge small agent pull requests once every check passed

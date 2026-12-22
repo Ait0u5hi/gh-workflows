@@ -27,7 +27,7 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 | `windows-footguns` | Python that breaks on Windows (bare os.killpg / os.fork / signal.SIGKILL, os.kill(pid, 0), open() without encoding=, ...) | enforce | `reusable-crossplatform-lint.yml`, `reusable-pr-checks.yml`, `actions/windows-footguns` | `windows-footguns` | `scripts/check-windows-footguns.py` |
 | `content-scan` | Text matching the caller's forbidden-pattern list (private hostnames, internal jargon, journal-voice phrases) | enforce | `reusable-content-scan.yml`, `actions/content-scan` | `content-scan` | `scripts/content-scan.sh` |
 | `public-text` | Private names, home-folder paths, private addresses, ids of private systems and insider phrases, in files, commit messages or pull request text | enforce | - | `public-text` | `scripts/check-public-text.py` |
-| `public-scan` | A private name or a secret in the commits of the pull request or push (the whole history on dispatch), or in the pull request's branch name, title or body | enforce | `reusable-public-scan.yml`, `actions/public-scan` | - | `scripts/push-check.py` |
+| `public-scan` | A private name or a secret in the commits of the pull request or push (the whole history on dispatch), or in the pull request's branch name, title or body | enforce | `reusable-public-scan.yml`, `reusable-public-scan-alert.yml`, `actions/public-scan` | - | `scripts/push-check.py` |
 | `auto-merge` | To merge a pull request from a fork, a draft, a branch outside the agent prefixes, one over 5 files or 100 lines, one touching a protected path (workflows, dependency and lock files, auth, crypto, secrets, licences), or one with a check that did not pass | report | `reusable-auto-merge.yml`, `actions/auto-merge` | - | `scripts/auto-merge-gate.py` |
 | `contributor-check` | A PR whose commit author emails have no mapping under contributors/emails/ | enforce | `reusable-contributor-check.yml`, `reusable-pr-checks.yml` | - | - |
 | `doc-commands` | In a doc's fenced shell blocks, a `--state` value that gh rejects (gh search issues/prs, gh issue list, gh pr list), or a gh or git command that does not split into shell words | enforce | `reusable-doc-commands.yml`, `reusable-pr-checks.yml` | `doc-commands` | `scripts/check-doc-commands.py` |
@@ -90,10 +90,10 @@ Callers pin a moving major tag (`@v2`), so a change to a reusable reaches every 
 - Refuses: A private name or a secret in the commits of the pull request or push (the whole history on dispatch), or in the pull request's branch name, title or body
 - Red case: none-yet
 - Mode: enforce
-- CI: `reusable-public-scan.yml`, `actions/public-scan`
+- CI: `reusable-public-scan.yml`, `reusable-public-scan-alert.yml`, `actions/public-scan`
 - Pre-commit: -
 - Script: `scripts/push-check.py`
-- Note: The names come from a repository secret; a run without it fails, except for a pull request from a fork. The other rules of `public-text` are printed and fail the run only with `strict: true`. The same script, installed on a machine, checks a push before it leaves (README, Push check).
+- Note: The names come from a repository secret; a run without it fails, except for a pull request from a fork. The other rules of `public-text` are printed and fail the run only with `strict: true`. The same script, installed on a machine, checks a push before it leaves (README, Push check). reusable-public-scan-alert.yml comments on the pull request, or on one kept issue, when a scan fails.
 
 ### `auto-merge`: Merge small agent pull requests once every check passed
 
