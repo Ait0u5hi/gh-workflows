@@ -1,0 +1,24 @@
+# Copy to .github/workflows/public-scan-alert.yml in a PUBLIC repository that has public-scan.yml.
+#
+# When a Public Scan run fails, it comments on the pull request (or, for a push, on one open issue it
+# keeps) so the failure is seen at once. The comment never repeats what was found.
+#
+# NOTE: this is a COPY, not a reference. Editing the template in gh-workflows does NOT
+# reach repos that already copied it.
+name: Public Scan Alert
+
+# workflow_run is safe here: the job checks out nothing, runs no code from the change, and posts only fixed text.
+on:  # zizmor: ignore[dangerous-triggers]
+  workflow_run:
+    workflows: [Public Scan]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  alert:
+    if: github.event.workflow_run.conclusion == 'failure'
+    permissions:
+      issues: write
+      pull-requests: write
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-public-scan-alert.yml@main
