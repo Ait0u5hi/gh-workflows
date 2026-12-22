@@ -7,8 +7,7 @@
 # reach repos that already copied it.
 name: Public Scan Alert
 
-# workflow_run is safe here: the job checks out nothing, runs no code from the change, and posts only fixed text.
-on:  # zizmor: ignore[dangerous-triggers]
+on:  # zizmor: ignore[dangerous-triggers] checks out nothing, runs no code from the change; posts fixed text only
   workflow_run:
     workflows: [Public Scan]
     types: [completed]
@@ -21,4 +20,4 @@ jobs:
     permissions:
       issues: write
       pull-requests: write
-    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-public-scan-alert.yml@main
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-public-scan-alert.yml@main  # switch to @v2 once the v2 tag includes this file
