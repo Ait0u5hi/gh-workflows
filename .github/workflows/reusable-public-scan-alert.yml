@@ -1,0 +1,90 @@
+# Reusable: make a failed public scan impossible to miss.
+#
+# public-scan reads a pull request's title and body, and a push's commits, only after GitHub has made
+# them public, and a failure shows as one red check among many. A leak found that way stayed public
+# for 56 minutes on 2026-12-22 because nobody read the check. This workflow runs when a Public Scan
+# run fails and leaves a comment on the pull request, or for a push to the default branch, a comment
+# on one open issue it keeps for that purpose. The text is fixed: it never repeats what was found,
+# the branch name or the title, since those may hold the private text.
+#
+# Callers: templates/public-scan-alert.yml (on workflow_run of "Public Scan").
+name: Reusable Public Scan Alert
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        default: ubuntu-latest
+        description: Any runner with the gh command line tool.
+
+permissions: {}
+
+jobs:
+  alert:
+    name: public-scan alert
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Comment where the failure will be seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          set -euo pipefail
+          note=$(printf '%s\n' \
+            "**public-scan failed** on a $EVENT event ([run]($RUN_URL)). Something in this change (its" \
+            "commits, branch name, or a pull request's title or body) must not be public, and it is public now." \
+            "" \
+            "1. Fix it at once: edit the title or body, or push a commit without it." \
+            "2. An edited title, body or comment keeps its old text in the edit history: a repository admin" \
+            "   deletes that revision (the \"edited\" menu, then Delete revision from history)." \
+            "3. A pushed commit stays reachable until the branch is rewritten and GitHub collects it; ask" \
+            "   GitHub Support to purge it if it held a secret or a private name.")
+          post() { # post <gh subcommand...>: say why when the alert itself cannot be posted
+            if ! gh "$@" --repo "$REPO" --body "$note"; then
+              echo "::error::could not post the public-scan alert (are Issues turned off?): $RUN_URL"
+              exit 1
+            fi
+          }
+          # Only pull requests whose base is this repository: a fork sharing a branch name can list others.
+          numbers=$(printf '%s' "$PRS" | jq -r --argjson id "$REPO_ID" '.[]? | select(.base.repo.id == $id) | .number')
+          if [ -z "$numbers" ] && [ "$EVENT" = pull_request ]; then
+            # A pull request from a fork has no pull_requests entry here: find it by its head commit.
+            # Search, not commits/{sha}/pulls, which lists no fork pull requests; the index can lag.
+            if [[ $HEAD_SHA =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+              for _ in 1 2 3; do
+                numbers=$(gh pr list --repo "$REPO" --state open --search "$HEAD_SHA" --json number,headRefOid \
+                  --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" || true)
+                [ -n "$numbers" ] && break
+                sleep 10
+              done
+            fi
+          fi
+          if [ -n "$numbers" ]; then
+            for n in $numbers; do
+              post pr comment "$n"
+            done
+            exit 0
+          fi
+          if [ "$EVENT" = pull_request ]; then
+            echo "::warning::public-scan failed on a pull request this workflow cannot name: $RUN_URL"
+            exit 0
+          fi
+          # A push, a manual full-history run, or anything else goes to one kept issue.
+          title="public-scan failed outside a pull request"
+          issue=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -z "$issue" ]; then
+            post issue create --title "$title"
+          else
+            post issue comment "$issue"
+          fi
