@@ -10,6 +10,7 @@ import io
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -174,6 +175,103 @@ class TestRules(unittest.TestCase):
             self.assertEqual(e.exception.code, 2)
         finally:
             r.close()
+
+
+class TestWorkingTree(unittest.TestCase):
+    """What the default mode reads of the working tree, and how a clone says that it has no list."""
+
+    def setUp(self):
+        self.r = Repo(CLEAN)
+        self.addCleanup(self.r.close)
+        git(self.r.root, "config", "core.excludesFile", os.devnull)  # the machine's own ignore file decides no test
+
+    def test_a_new_file_that_is_not_added_yet_is_read(self):
+        git(self.r.root, "config", "publictext.names", "none")
+        self.r.write({"docs/new.md": f"{OWNER}\n"})
+        found = self.r.findings()
+        self.assertTrue(any("docs/new.md:1" in f and "[phrase]" in f for f in found), found)
+        self.assertEqual(cpt.main([str(self.r.root)]), 1)
+
+    def test_a_new_file_that_git_ignores_is_not_read(self):
+        git(self.r.root, "config", "publictext.names", "none")
+        self.r.write({".git/info/exclude": "scratch/\n", "scratch/notes.md": f"{OWNER}\n"})
+        self.assertEqual(self.r.findings(), [])
+
+    def test_a_new_folder_with_a_repository_of_its_own_is_one_path_and_not_read(self):
+        git(self.r.root, "config", "publictext.names", "none")
+        self.r.commit({".github/public-text-files.txt": "README.md\ndocs/*\n.github/*\n"}, "a file list")
+        inner = self.r.root / "tools" / "other"
+        inner.mkdir(parents=True)
+        git(inner, "init", "-q")
+        (inner / "notes.md").write_text(f"{OWNER}\n", encoding="utf-8")
+        git(inner, "add", "-A")
+        git(inner, "commit", "-q", "-m", "its own")
+        self.assertEqual(self.r.findings(), ["tools/other: [file] not in .github/public-text-files.txt"])
+
+    def test_a_new_link_is_read_as_where_it_points(self):
+        git(self.r.root, "config", "publictext.names", "none")
+        os.symlink(OWNER, self.r.root / "docs-link")
+        found = self.r.findings()
+        self.assertTrue(any(f.startswith("docs-link:1: [phrase]") for f in found), found)
+
+    def test_the_modes_that_read_a_commit_or_the_index_leave_new_files_out(self):
+        git(self.r.root, "config", "publictext.names", "none")
+        self.r.write({"docs/new.md": f"{OWNER}\n"})
+        self.assertEqual(cpt.main([str(self.r.root), "--rev", "HEAD"]), 0)
+        self.assertEqual(cpt.main([str(self.r.root), "--staged"]), 0)
+        self.assertEqual(cpt.main([str(self.r.root), "--range", "origin/main..HEAD"]), 1)  # still the working tree
+
+    def test_a_repository_without_a_working_tree_has_no_new_files(self):
+        bare = self.r.root.parent / (self.r.root.name + ".git")
+        git(self.r.root, "clone", "-q", "--bare", str(self.r.root), str(bare))
+        self.addCleanup(shutil.rmtree, bare, True)
+        git(bare, "config", "publictext.names", "none")
+        self.assertEqual(cpt.main([str(bare)]), 0)
+
+    def test_a_list_that_holds_only_the_word_none_is_refused_and_not_looked_for(self):
+        self.r.commit({"docs/words.md": "There is none of it left.\n"}, "words")
+        for value in ("none", " none\n"):
+            with mock.patch.dict(os.environ, {"PRIVATE_NAMES": value}):
+                with self.assertRaises(RuntimeError) as refused:
+                    cpt.load_names(self.r.root)
+                self.assertIn("holds only the word `none`", str(refused.exception))
+                self.assertEqual(cpt.main([str(self.r.root)]), 2)
+        names = self.r.root.parent / (self.r.root.name + ".names")
+        names.write_text("none\n", encoding="utf-8")
+        self.addCleanup(names.unlink)
+        git(self.r.root, "config", "publictext.names", str(names))
+        self.assertEqual(cpt.main([str(self.r.root)]), 2)
+
+    def test_none_beside_another_name_is_a_name_as_before(self):
+        self.r.commit({"docs/words.md": "There is none of it left.\n"}, "words")
+        with mock.patch.dict(os.environ, {"PRIVATE_NAMES": "none\nzanzibox\n"}):
+            self.assertEqual(cpt.load_names(self.r.root), " (2 private names)")
+            self.assertEqual(cpt.main([str(self.r.root)]), 1)
+
+    def test_without_a_list_the_refusal_says_how_a_clone_says_it_has_none(self):
+        with self.assertRaises(RuntimeError) as refused:
+            cpt.load_names(self.r.root)
+        said = str(refused.exception)
+        self.assertIn("git config publictext.names none", said)
+        self.assertIn("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=publictext.names GIT_CONFIG_VALUE_0=none", said)
+        self.assertEqual(cpt.main([str(self.r.root)]), 2)
+
+    def test_the_way_for_one_run_that_the_refusal_names_works(self):
+        one_run = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "publictext.names", "GIT_CONFIG_VALUE_0": "none"}
+        with mock.patch.dict(os.environ, one_run):
+            self.assertEqual(cpt.load_names(self.r.root), " (no private-name list)")
+
+    def test_the_way_for_one_run_keeps_the_settings_already_passed_that_way(self):
+        passed = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.quotePath", "GIT_CONFIG_VALUE_0": "false",
+                  "GIT_CONFIG_KEY_1": "advice.detachedHead", "GIT_CONFIG_VALUE_1": "false"}
+        with mock.patch.dict(os.environ, passed):
+            with self.assertRaises(RuntimeError) as refused:
+                cpt.load_names(self.r.root)
+            said = re.search(r"`(GIT_CONFIG_COUNT=\S+ \S+ \S+)`", str(refused.exception)).group(1)
+            self.assertEqual(said, "GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_2=publictext.names GIT_CONFIG_VALUE_2=none")
+            with mock.patch.dict(os.environ, dict(pair.split("=") for pair in said.split())):
+                self.assertEqual(cpt.load_names(self.r.root), " (no private-name list)")
+                self.assertEqual(git(self.r.root, "config", "--get", "core.quotePath"), "false")
 
 
 class TestBypassesFromReview(unittest.TestCase):

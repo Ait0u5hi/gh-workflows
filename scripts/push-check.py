@@ -434,6 +434,9 @@ def cmd_hook(a):
             os.environ["PRIVATE_NAMES"] = names.read_text(encoding="utf-8-sig")
             if not os.environ["PRIVATE_NAMES"].strip():
                 raise Refuse("the private-name list is empty")
+            if os.environ["PRIVATE_NAMES"].strip() == "none":
+                raise Refuse("the private-name list holds only the word none; a machine without a list is "
+                             "installed with --names none")
             cpt.load_names(".")
             del os.environ["PRIVATE_NAMES"]
         tips = []
@@ -564,6 +567,9 @@ def cmd_text(a):
             os.environ["PRIVATE_NAMES"] = names.read_text(encoding="utf-8-sig")
             if not os.environ["PRIVATE_NAMES"].strip():
                 raise Refuse("the private-name list is empty")
+            if os.environ["PRIVATE_NAMES"].strip() == "none":
+                raise Refuse("the private-name list holds only the word none; a machine without a list is "
+                             "installed with --names none")
             cpt.load_names(".")
             del os.environ["PRIVATE_NAMES"]
         pairs = [(str(x.get("where") or "the text"), x["text"]) for x in texts]

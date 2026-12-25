@@ -29,16 +29,21 @@ for insiders. It refuses (exit 1), naming file:line and the rule:
   name        a name from the maintainer's private list (see "Private names"), in text or in a file
               path. The name itself is never printed, and neither is what another rule finds on a line
               that holds one: build logs of a public repository are public;
-  file        a tracked file outside the repository's own file list (see "File list");
+  file        a file outside the repository's own file list (see "File list");
   internal-doc a document written for the maintainers, not for users (see "Internal documents").
 
 What is checked:
 
-  (default)        every tracked file of the working tree, plus the commits of origin/main..HEAD when
+  (default)        every file of the working tree that git tracks, and every new one that it does not
+                   ignore (written, not yet added; what git ignores is what `git status` leaves out,
+                   by the repository's and the machine's ignore files; a new folder with a repository
+                   of its own is one path, and its files are not read), plus the commits of
+                   origin/main..HEAD when
                    origin/main exists: each message, and each file a commit changes as it is in that
                    commit, so text added by one commit and removed by the next is still found.
   --rev REV        the files of that commit instead of the working tree.
-  --range REV...   (last) the commits `git log REV...` lists, instead of origin/main..HEAD.
+  --range REV...   (last) the commits `git log REV...` lists, instead of origin/main..HEAD. The files
+                   are still the working tree's, unless --rev names a commit.
   --staged         only the staged files (a pre-commit hook).
   --text FILE      only that text ("-" for standard input): a commit message, or a pull request's
                    title and body.
@@ -56,7 +61,9 @@ variable PRIVATE_NAMES (the list itself, for CI) or the file named by the git co
 publictext.names. One name per line, "#" starts a comment, whole words, any letter case. A name of
 several words is found only when it stands on one line; see "Spellings" for how it may be written. The config
 value "none" says this clone has no list, which is right for an outside contributor. With neither
-set the check refuses to run (exit 2), so a forgotten setup is never read as "clean".
+set the check refuses to run (exit 2), so a forgotten setup is never read as "clean". "none" is a word
+of the config key only: a list that holds nothing but that word, in PRIVATE_NAMES or in the file, is
+refused (exit 2) as a mistake, and the refusal says how a clone without a list says so.
 
 Placeholders and public phrases. A placeholder such as ${MAIN_HOST} (a dollar sign, braces, letters,
 digits and underscores) stands for a value kept outside the repository, so a name inside one is not a
@@ -77,7 +84,7 @@ or digit may also be a dash. Not found: base64, a path joined in another way, an
 Windows (a private name in them is found where it stands as a word).
 
 File list. Every file is allowed unless the repository has .github/public-text-files.txt: one glob
-per line ("*" also matches "/"), "#" starts a comment. Then a tracked file that matches no line is a
+per line ("*" also matches "/"), "#" starts a comment. Then a file that matches no line is a
 finding. The list is read from the same place as the files: the working tree, the index or the commit.
 An empty list is an error (exit 2).
 
@@ -97,7 +104,7 @@ To let one line through, end it with the marker `public-text: allow` (in Markdow
 comment: <!-- public-text: allow -->). The marker lets exactly that line through, never the next. It
 never lets a private name through.
 
-Every tracked file that is text is scanned, whatever its suffix: UTF-16 with a byte-order mark,
+Every file that is text is scanned, whatever its suffix: UTF-16 with a byte-order mark,
 otherwise anything with no NUL byte (UTF-8, or Latin-1 when it is not valid UTF-8). The target of a
 symbolic link is scanned as text. Binary files are held to the file and name rules on their path only.
 This script and its tests name the phrases they look for, so only the name and file rules apply to files
@@ -178,9 +185,20 @@ INTERNAL_DIRS = {"adr", "adrs", "decisions", "plans", "planning", "roadmap", "de
 VISIBILITY_RE = re.compile(r"(?im)^\s*(?:<!--\s*|#\s*|//\s*)?visibility\s*:\s*[\"']?(internal|public)\b")
 
 
+def no_list_how():
+    """How a clone says that it has no list. The second way is git's own, for a copy whose settings cannot be
+    written; it is numbered after the settings this environment already passes that way, which it would replace."""
+    count = os.environ.get("GIT_CONFIG_COUNT", "")
+    n = int(count) if count.isascii() and count.isdigit() else 0
+    return ("A clone without a list says so in git's settings: `git config publictext.names none`, or for one run "
+            f"`GIT_CONFIG_COUNT={n + 1} GIT_CONFIG_KEY_{n}=publictext.names GIT_CONFIG_VALUE_{n}=none` before the "
+            "command")
+
+
 def load_names(root):
     """Set NAMES_RE from PRIVATE_NAMES or the file in git config publictext.names. Returns a note for
-    the result line. Raises RuntimeError when neither is set, or when the list is missing or empty."""
+    the result line. Raises RuntimeError when neither is set, when the list is missing or empty, or when
+    all it holds is the config key's word "none"."""
     global NAMES_RE, PUBLIC_RE
     PUBLIC_RE = None
     text = os.environ.get("PRIVATE_NAMES", "")
@@ -192,14 +210,17 @@ def load_names(root):
             NAMES_RE = None
             return " (no private-name list)"
         if not value:
-            raise RuntimeError("no private-name list: set PRIVATE_NAMES, or `git config publictext.names "
-                               "<file>` (or `none` for a clone without a list)")
+            raise RuntimeError("no private-name list: set PRIVATE_NAMES to the names themselves, or `git config "
+                               "publictext.names <file>`. " + no_list_how())
         try:
             text = pathlib.Path(value).expanduser().read_text(encoding="utf-8")
         except OSError as e:
             raise RuntimeError(f"cannot read the private-name list: {e.strerror}") from None
         except UnicodeDecodeError:
             raise RuntimeError("the private-name list is not UTF-8") from None
+    if text.strip() == "none":  # the config key's word: as a list it would be looked for as a name, in every file
+        raise RuntimeError("the private-name list holds only the word `none`, which is the git setting's word "
+                           "and no name to look for. " + no_list_how())
     entries = [n for n in (ln.split("#", 1)[0].strip() for ln in text.lstrip("\ufeff").splitlines()) if n]
     names = [n for n in entries if not n.startswith("!")]
     public = [n[1:].strip() for n in entries if n.startswith("!") and n[1:].strip()]
@@ -483,10 +504,17 @@ def staged(root, objects):
 
 
 def tracked(root, rev, objects):
-    """(path, bytes or None) for every tracked file: the working tree, or the commit `rev`.
-    None marks a file that is not read (a submodule, or one missing from the working tree)."""
+    """(path, bytes or None) for every file of the working tree, or of the commit `rev`. The working tree's are
+    the files git tracks and the new ones it does not ignore, so a file that was written and not yet added is
+    read too. None marks a file that is not read (a submodule, or one missing from the working tree)."""
     if rev is None:
-        for rel in filter(None, git(root, "ls-files", "-z").split("\0")):
+        new = []
+        if git(root, "rev-parse", "--is-inside-work-tree").strip() == "true":  # a bare repository has no new files
+            # A new folder with a repository of its own is listed as one path, with "/" at its end. Like a
+            # submodule's, its path is judged and its files are not read.
+            new = [rel.rstrip("/")
+                   for rel in git(root, "ls-files", "-z", "--others", "--exclude-standard").split("\0")]
+        for rel in filter(None, git(root, "ls-files", "-z").split("\0") + new):
             path = pathlib.Path(root) / rel
             if path.is_symlink():
                 yield rel, os.fsencode(os.readlink(path))

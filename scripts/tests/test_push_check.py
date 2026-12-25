@@ -619,6 +619,10 @@ class ACheckThatCannotRunRefuses(Case):
         self.names.write_text("# nothing\n", encoding="utf-8")
         self.refused("private-name list is empty")
 
+    def test_a_name_list_that_holds_only_the_word_none(self):
+        self.names.write_text("none\n", encoding="utf-8")
+        self.refused("installed with --names none")
+
     def test_no_gitleaks(self):
         self.gitleaks.unlink()
         self.refused("gitleaks is not installed")
