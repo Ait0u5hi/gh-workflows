@@ -143,6 +143,9 @@ class Scan(t.Case):
                 self.assertIn("the secret PRIVATE_NAMES", self.red("could not run", event))
         self.env["PRIVATE_NAMES"] = "# only a comment\n"
         self.red("could not run", self.pr())
+        self.env["PRIVATE_NAMES"] = "none\n"  # a clone's word for "no list" is no list of names for a scan
+        for event in (self.pr(), self.push_event()):
+            self.red("could not run", event)
 
     def test_a_fork(self):
         self.env["PRIVATE_NAMES"] = ""

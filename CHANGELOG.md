@@ -7,6 +7,21 @@ tags callers pin (`@v2`). See [README → Versioning](README.md#versioning).
 ## [Unreleased]
 
 ### Changed
+- `scripts/check-public-text.py`, where it reads the working tree (no mode given, or
+  `--range` without `--rev`): it also reads the new files that git does not ignore, not
+  only the files git tracks, so a file that was written and not yet added no longer
+  passes unread. A new folder with a repository of its own counts as one path, and its
+  files are not read. `--rev`, `--staged`, `--new` and `--text` read what they read
+  before, and so does a repository without a working tree. A caller that runs the check
+  on the working tree after a step that wrote files into it will see those files judged
+  and read whole: ignore them in `.gitignore`, or pass `--rev HEAD`. What counts as
+  ignored also follows the machine's own ignore file, as in `git status`.
+- `scripts/check-public-text.py`: `none` as all of `PRIVATE_NAMES` is refused (exit 2)
+  with words that say how a clone without a list says so. Before, the word was looked
+  for as a private name, in every file. The refusal for a missing list no longer reads
+  as if `PRIVATE_NAMES=none` were a way, and names git's own way for one run, for a copy
+  whose settings cannot be written. The public scan and the push check refuse such a
+  list as "could not run".
 - `reusable-osv.yml`: a refused SARIF artifact upload (for example "Artifact storage
   quota has been hit") no longer fails the scan; it warns. The job still fails when
   the scanner wrote no report.
