@@ -183,6 +183,7 @@ class TestWorkingTree(unittest.TestCase):
     def setUp(self):
         self.r = Repo(CLEAN)
         self.addCleanup(self.r.close)
+        git(self.r.root, "config", "core.excludesFile", os.devnull)  # the machine's own ignore file decides no test
 
     def test_a_new_file_that_is_not_added_yet_is_read(self):
         git(self.r.root, "config", "publictext.names", "none")
@@ -227,15 +228,19 @@ class TestWorkingTree(unittest.TestCase):
         git(bare, "config", "publictext.names", "none")
         self.assertEqual(cpt.main([str(bare)]), 0)
 
-    def test_none_as_all_of_the_variable_is_refused_and_not_looked_for(self):
-        git(self.r.root, "config", "publictext.names", "none")
-        self.r.write({"docs/words.md": "There is none of it left.\n"})
+    def test_a_list_that_holds_only_the_word_none_is_refused_and_not_looked_for(self):
+        self.r.commit({"docs/words.md": "There is none of it left.\n"}, "words")
         for value in ("none", " none\n"):
             with mock.patch.dict(os.environ, {"PRIVATE_NAMES": value}):
                 with self.assertRaises(RuntimeError) as refused:
                     cpt.load_names(self.r.root)
-                self.assertIn("GIT_CONFIG_VALUE_0=none", str(refused.exception))
+                self.assertIn("holds only the word `none`", str(refused.exception))
                 self.assertEqual(cpt.main([str(self.r.root)]), 2)
+        names = self.r.root.parent / (self.r.root.name + ".names")
+        names.write_text("none\n", encoding="utf-8")
+        self.addCleanup(names.unlink)
+        git(self.r.root, "config", "publictext.names", str(names))
+        self.assertEqual(cpt.main([str(self.r.root)]), 2)
 
     def test_none_beside_another_name_is_a_name_as_before(self):
         self.r.commit({"docs/words.md": "There is none of it left.\n"}, "words")
@@ -255,6 +260,18 @@ class TestWorkingTree(unittest.TestCase):
         one_run = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "publictext.names", "GIT_CONFIG_VALUE_0": "none"}
         with mock.patch.dict(os.environ, one_run):
             self.assertEqual(cpt.load_names(self.r.root), " (no private-name list)")
+
+    def test_the_way_for_one_run_keeps_the_settings_already_passed_that_way(self):
+        passed = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.quotePath", "GIT_CONFIG_VALUE_0": "false",
+                  "GIT_CONFIG_KEY_1": "advice.detachedHead", "GIT_CONFIG_VALUE_1": "false"}
+        with mock.patch.dict(os.environ, passed):
+            with self.assertRaises(RuntimeError) as refused:
+                cpt.load_names(self.r.root)
+            said = re.search(r"`(GIT_CONFIG_COUNT=\S+ \S+ \S+)`", str(refused.exception)).group(1)
+            self.assertEqual(said, "GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_2=publictext.names GIT_CONFIG_VALUE_2=none")
+            with mock.patch.dict(os.environ, dict(pair.split("=") for pair in said.split())):
+                self.assertEqual(cpt.load_names(self.r.root), " (no private-name list)")
+                self.assertEqual(git(self.r.root, "config", "--get", "core.quotePath"), "false")
 
 
 class TestBypassesFromReview(unittest.TestCase):

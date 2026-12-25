@@ -36,7 +36,8 @@ What is checked:
 
   (default)        every file of the working tree that git tracks, and every new one that it does not
                    ignore (written, not yet added; what git ignores is what `git status` leaves out,
-                   by the repository's and the machine's ignore files), plus the commits of
+                   by the repository's and the machine's ignore files; a new folder with a repository
+                   of its own is one path, and its files are not read), plus the commits of
                    origin/main..HEAD when
                    origin/main exists: each message, and each file a commit changes as it is in that
                    commit, so text added by one commit and removed by the next is still found.
@@ -61,8 +62,8 @@ publictext.names. One name per line, "#" starts a comment, whole words, any lett
 several words is found only when it stands on one line; see "Spellings" for how it may be written. The config
 value "none" says this clone has no list, which is right for an outside contributor. With neither
 set the check refuses to run (exit 2), so a forgotten setup is never read as "clean". "none" is a word
-of the config key only: as all of PRIVATE_NAMES it is refused (exit 2), since a list handed over by CI
-that holds only that word is a mistake, and the refusal says how a clone without a list says so.
+of the config key only: a list that holds nothing but that word, in PRIVATE_NAMES or in the file, is
+refused (exit 2) as a mistake, and the refusal says how a clone without a list says so.
 
 Placeholders and public phrases. A placeholder such as ${MAIN_HOST} (a dollar sign, braces, letters,
 digits and underscores) stands for a value kept outside the repository, so a name inside one is not a
@@ -184,19 +185,23 @@ INTERNAL_DIRS = {"adr", "adrs", "decisions", "plans", "planning", "roadmap", "de
 VISIBILITY_RE = re.compile(r"(?im)^\s*(?:<!--\s*|#\s*|//\s*)?visibility\s*:\s*[\"']?(internal|public)\b")
 
 
-# How a clone says that it has no list. The second way is git's own, for a copy whose settings cannot be written.
-NO_LIST = ("A clone without a list says so in git's settings: `git config publictext.names none`, or for one run "
-           "`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=publictext.names GIT_CONFIG_VALUE_0=none` before the command")
+def no_list_how():
+    """How a clone says that it has no list. The second way is git's own, for a copy whose settings cannot be
+    written; it is numbered after the settings this environment already passes that way, which it would replace."""
+    count = os.environ.get("GIT_CONFIG_COUNT", "")
+    n = int(count) if count.isascii() and count.isdigit() else 0
+    return ("A clone without a list says so in git's settings: `git config publictext.names none`, or for one run "
+            f"`GIT_CONFIG_COUNT={n + 1} GIT_CONFIG_KEY_{n}=publictext.names GIT_CONFIG_VALUE_{n}=none` before the "
+            "command")
 
 
 def load_names(root):
     """Set NAMES_RE from PRIVATE_NAMES or the file in git config publictext.names. Returns a note for
-    the result line. Raises RuntimeError when neither is set, or when the list is missing or empty."""
+    the result line. Raises RuntimeError when neither is set, when the list is missing or empty, or when
+    all it holds is the config key's word "none"."""
     global NAMES_RE, PUBLIC_RE
     PUBLIC_RE = None
     text = os.environ.get("PRIVATE_NAMES", "")
-    if text.strip() == "none":  # the config key's word: here it would be looked for as a name, in every file
-        raise RuntimeError("PRIVATE_NAMES holds the names themselves, and `none` is not taken for one. " + NO_LIST)
     if not text.strip():
         p = subprocess.run(["git", "-C", str(root), "config", "--get", "publictext.names"],
                            capture_output=True, encoding="utf-8", errors="replace")
@@ -206,13 +211,16 @@ def load_names(root):
             return " (no private-name list)"
         if not value:
             raise RuntimeError("no private-name list: set PRIVATE_NAMES to the names themselves, or `git config "
-                               "publictext.names <file>`. " + NO_LIST)
+                               "publictext.names <file>`. " + no_list_how())
         try:
             text = pathlib.Path(value).expanduser().read_text(encoding="utf-8")
         except OSError as e:
             raise RuntimeError(f"cannot read the private-name list: {e.strerror}") from None
         except UnicodeDecodeError:
             raise RuntimeError("the private-name list is not UTF-8") from None
+    if text.strip() == "none":  # the config key's word: as a list it would be looked for as a name, in every file
+        raise RuntimeError("the private-name list holds only the word `none`, which is the git setting's word "
+                           "and no name to look for. " + no_list_how())
     entries = [n for n in (ln.split("#", 1)[0].strip() for ln in text.lstrip("\ufeff").splitlines()) if n]
     names = [n for n in entries if not n.startswith("!")]
     public = [n[1:].strip() for n in entries if n.startswith("!") and n[1:].strip()]
